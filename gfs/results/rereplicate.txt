@@ -1,0 +1,5 @@
+    MB   chunks  lost replicas     detect     restored    copies made   verify
+     8       11              7     3407ms       5107ms              7     PASS
+    32       35             21     3835ms       9507ms             21     PASS
+    64       67             41     3931ms      14518ms             41     PASS
+results: rereplicate/rereplicate.csv

@@ -1,0 +1,13 @@
+mode,pending,election_ms,resolve_ms,rolled_forward,aborted,padded,verify_ok
+reserve,10,1217.6,250.6,0,10,10,true
+reserve,50,595.4,276.0,0,50,50,true
+reserve,100,1096.9,355.1,0,100,100,true
+reserve,250,1099.7,333.2,0,250,250,true
+reserve,500,619.8,386.5,0,500,500,true
+reserve,1000,863.8,485.5,0,1000,1000,true
+write,10,929.4,256.2,10,0,0,true
+write,50,827.2,260.6,50,0,0,true
+write,100,793.3,275.0,100,0,0,true
+write,250,996.2,281.1,250,0,0,true
+write,500,774.5,304.9,500,0,0,true
+write,1000,975.7,335.9,1000,0,0,true

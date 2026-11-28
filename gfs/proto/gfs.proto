@@ -1,0 +1,258 @@
+syntax = "proto3";
+
+package gfs;
+
+option go_package = "gfs/proto/gfspb";
+
+// Code is the protocol-level outcome of a request. Transport failures are
+// reported as gRPC errors instead; a Code is always a definite answer.
+enum Code {
+  OK = 0;
+  NOT_LEADER = 1;     // retry at leader_hint (may be empty)
+  NOT_FOUND = 2;
+  ALREADY_EXISTS = 3;
+  ABORTED = 4;        // this attempt was aborted by recovery; prepare again
+  MISMATCH = 5;       // request ID reused with a different path/length/checksum
+  STALE = 6;          // request ID is below the client's acknowledged-through mark
+  UNAVAILABLE = 7;    // not enough live chunk servers or no lease; retry later
+  NOT_PRIMARY = 8;    // chunk server holds no valid lease for this chunk
+  FENCED = 9;         // range was padded by recovery; the write is rejected
+  CONFLICT = 10;      // range already holds a different record
+  BAD_RECORD = 11;    // framing or checksum error
+  TOO_LARGE = 12;
+  INTERNAL = 13;
+}
+
+// ---------------------------------------------------------------- master
+
+service Master {
+  rpc CreateFile(CreateFileRequest) returns (CreateFileResponse);
+  rpc ListFiles(ListFilesRequest) returns (ListFilesResponse);
+  rpc PrepareAppend(PrepareRequest) returns (PrepareResponse);
+  rpc CommitAppend(CommitRequest) returns (CommitResponse);
+  rpc GetFile(GetFileRequest) returns (GetFileResponse);
+  rpc Heartbeat(HeartbeatRequest) returns (HeartbeatResponse);
+  rpc Status(StatusRequest) returns (StatusResponse);
+  rpc DumpMetadata(DumpRequest) returns (DumpResponse);
+}
+
+message CreateFileRequest { string path = 1; }
+message CreateFileResponse {
+  Code code = 1;
+  string leader_hint = 2;
+}
+
+message ListFilesRequest {}
+message ListFilesResponse {
+  Code code = 1;
+  string leader_hint = 2;
+  repeated string paths = 3;
+}
+
+message PrepareRequest {
+  string client_id = 1;       // 32 hex chars
+  uint64 seq = 2;             // per-client sequence number
+  string path = 3;
+  uint32 length = 4;          // framed record length (header + payload)
+  uint32 crc = 5;             // CRC-32C of the payload
+  uint64 acked_through = 6;   // every seq <= this is acknowledged and logged by the client
+  bool write_failed = 7;      // the client's write for failed_attempt did not succeed
+  uint32 failed_attempt = 8;
+  bool lease_rejected = 9;    // the primary answered NOT_PRIMARY (it restarted and lost its lease)
+}
+
+message PrepareResponse {
+  Code code = 1;
+  string leader_hint = 2;
+  bool committed = 3;         // deduplicated: the request is already committed
+  uint64 chunk = 4;
+  uint64 offset = 5;
+  uint32 attempt = 6;
+  uint64 version = 7;
+  string primary = 8;               // chunk server address
+  repeated string secondaries = 9;  // chunk server addresses
+  string detail = 10;
+}
+
+message CommitRequest {
+  string client_id = 1;
+  uint64 seq = 2;
+  uint64 chunk = 3;
+  uint64 offset = 4;
+  uint32 attempt = 5;
+}
+message CommitResponse {
+  Code code = 1;
+  string leader_hint = 2;
+  string detail = 3;
+}
+
+message GetFileRequest { string path = 1; }
+message ChunkInfo {
+  uint64 handle = 1;
+  uint64 version = 2;
+  uint64 readable = 3;            // bytes [0, readable) are fully resolved
+  repeated string replicas = 4;   // addresses, live replicas first
+  repeated string replica_ids = 5;
+}
+message GetFileResponse {
+  Code code = 1;
+  string leader_hint = 2;
+  repeated ChunkInfo chunks = 3;
+}
+
+message ChunkReport {
+  uint64 handle = 1;
+  uint64 version = 2;
+}
+message HeartbeatRequest {
+  string server_id = 1;
+  string addr = 2;
+  repeated ChunkReport chunks = 3;
+}
+message HeartbeatResponse {
+  Code code = 1;
+  string leader_hint = 2;
+  repeated uint64 delete_chunks = 3;
+}
+
+message StatusRequest {}
+message ServerStatus {
+  string id = 1;
+  string addr = 2;
+  bool alive = 3;
+  int64 last_heartbeat_ms = 4;
+}
+message StatusResponse {
+  string id = 1;
+  string state = 2;           // Leader / Follower / Candidate / Shutdown
+  string leader_id = 3;
+  string leader_addr = 4;
+  uint64 term = 5;
+  uint64 applied_index = 6;   // index of the last command applied to the state machine
+  string fsm_hash = 7;        // SHA-256 of the replicated state
+  uint64 pending_ranges = 8;  // reserved ranges not yet committed or padded
+  uint64 files = 9;
+  uint64 chunks = 10;
+  repeated ServerStatus servers = 11;
+  bool ready = 12;            // leader that has caught up and is serving
+  uint64 under_replicated = 13;
+  map<string, uint64> counters = 14;
+  repeated string lease_holders = 15;   // chunk servers holding a primary lease
+}
+
+message DumpRequest {}
+message DumpResponse {
+  Code code = 1;
+  string leader_hint = 2;
+  bytes state_json = 3;
+  uint64 applied_index = 4;
+  string fsm_hash = 5;
+}
+
+// ---------------------------------------------------------- chunk server
+
+service ChunkServer {
+  rpc Write(WriteRequest) returns (WriteResponse);
+  rpc QueryRange(QueryRangeRequest) returns (QueryRangeResponse);
+  rpc WritePad(PadRequest) returns (PadResponse);
+  rpc GrantLease(LeaseRequest) returns (LeaseResponse);
+  rpc ReadChunk(ReadRequest) returns (ReadResponse);
+  rpc CopyChunk(CopyRequest) returns (CopyResponse);
+  rpc ChunkStatus(ChunkStatusRequest) returns (ChunkStatusResponse);
+}
+
+message WriteRequest {
+  uint64 chunk = 1;
+  uint64 version = 2;
+  uint64 offset = 3;
+  bytes record = 4;                 // framed record: header + payload
+  bool primary = 5;                 // true when sent by the client to the primary
+  repeated string secondaries = 6;  // primary forwards to these
+}
+message WriteResponse {
+  Code code = 1;
+  string detail = 2;
+}
+
+message QueryRangeRequest {
+  uint64 chunk = 1;
+  uint64 offset = 2;
+}
+message QueryRangeResponse {
+  enum State {
+    EMPTY = 0;
+    RECORD = 1;
+    PAD = 2;
+  }
+  Code code = 1;
+  State state = 2;
+  string req_id = 3;
+  uint32 attempt = 4;
+  uint32 length = 5;
+  uint32 crc = 6;
+  bool valid = 7;   // bytes on disk decode and pass their checksums
+}
+
+message PadRequest {
+  uint64 chunk = 1;
+  uint64 version = 2;
+  uint64 offset = 3;
+  uint32 length = 4;
+  string req_id = 5;
+  uint32 attempt = 6;
+}
+message PadResponse { Code code = 1; }
+
+message LeaseRequest {
+  uint64 chunk = 1;
+  uint64 version = 2;
+  int64 duration_ms = 3;
+}
+message LeaseResponse { Code code = 1; }
+
+message ReadRequest {
+  uint64 chunk = 1;
+  uint64 offset = 2;
+  uint32 length = 3;
+}
+message ReadResponse {
+  Code code = 1;
+  bytes data = 2;
+}
+
+message CopyRequest {
+  uint64 chunk = 1;
+  uint64 version = 2;
+  string source = 3;   // address of a replica to copy from
+  uint64 length = 4;   // copy bytes [0, length)
+}
+message CopyResponse {
+  Code code = 1;
+  string detail = 2;
+}
+
+message ChunkStatusRequest {}
+message ChunkStatusResponse {
+  string id = 1;
+  repeated ChunkReport chunks = 2;
+}
+
+// ------------------------------------------------- admin (every process)
+
+service Admin {
+  rpc ArmFailpoint(FailpointRequest) returns (FailpointResponse);
+  rpc SetPartition(PartitionRequest) returns (PartitionResponse);
+}
+
+message FailpointRequest {
+  string name = 1;
+  string action = 2;   // "crash" or "off"
+  int32 skip = 3;      // number of hits to let through before firing
+}
+message FailpointResponse { Code code = 1; }
+
+message PartitionRequest {
+  repeated string blocked = 1;   // Raft addresses this node must not talk to
+}
+message PartitionResponse { Code code = 1; }

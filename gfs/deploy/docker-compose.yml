@@ -1,0 +1,87 @@
+# Three master replicas (Raft) and five chunk servers, each in its own
+# container with its own volume. Clients run inside the same network:
+#
+#   docker compose -f deploy/docker-compose.yml up -d --build
+#   docker compose -f deploy/docker-compose.yml run --rm client status
+#   docker compose -f deploy/docker-compose.yml run --rm client workload --clients 8 --appends 200 --logdir /logs
+#   docker compose -f deploy/docker-compose.yml run --rm client verify --logdir /logs
+#
+# deploy/docker-faults.sh drives crash and partition experiments.
+
+x-gfs: &gfs
+  image: gfs:latest
+  build:
+    context: ..
+    dockerfile: deploy/Dockerfile
+  restart: "no"
+  init: true   # gfs is not process 1, so signals (and crash points) behave as on a normal host
+
+x-master-peers: &peers "m1=m1:7100=m1:7000,m2=m2:7100=m2:7000,m3=m3:7100=m3:7000"
+
+services:
+  m1:
+    <<: *gfs
+    command: [master, --id, m1, --grpc, "0.0.0.0:7000", --grpc-advertise, "m1:7000",
+              --raft, "0.0.0.0:7100", --raft-advertise, "m1:7100", --dir, /data, --peers, *peers]
+    volumes: [m1:/data]
+  m2:
+    <<: *gfs
+    command: [master, --id, m2, --grpc, "0.0.0.0:7000", --grpc-advertise, "m2:7000",
+              --raft, "0.0.0.0:7100", --raft-advertise, "m2:7100", --dir, /data, --peers, *peers]
+    volumes: [m2:/data]
+  m3:
+    <<: *gfs
+    command: [master, --id, m3, --grpc, "0.0.0.0:7000", --grpc-advertise, "m3:7000",
+              --raft, "0.0.0.0:7100", --raft-advertise, "m3:7100", --dir, /data, --peers, *peers]
+    volumes: [m3:/data]
+
+  cs1:
+    <<: *gfs
+    command: [chunkserver, --id, cs1, --listen, "0.0.0.0:7200", --advertise, "cs1:7200", --dir, /data,
+              --masters, "m1:7000,m2:7000,m3:7000"]
+    volumes: [cs1:/data]
+    depends_on: [m1, m2, m3]
+  cs2:
+    <<: *gfs
+    command: [chunkserver, --id, cs2, --listen, "0.0.0.0:7200", --advertise, "cs2:7200", --dir, /data,
+              --masters, "m1:7000,m2:7000,m3:7000"]
+    volumes: [cs2:/data]
+    depends_on: [m1, m2, m3]
+  cs3:
+    <<: *gfs
+    command: [chunkserver, --id, cs3, --listen, "0.0.0.0:7200", --advertise, "cs3:7200", --dir, /data,
+              --masters, "m1:7000,m2:7000,m3:7000"]
+    volumes: [cs3:/data]
+    depends_on: [m1, m2, m3]
+  cs4:
+    <<: *gfs
+    command: [chunkserver, --id, cs4, --listen, "0.0.0.0:7200", --advertise, "cs4:7200", --dir, /data,
+              --masters, "m1:7000,m2:7000,m3:7000"]
+    volumes: [cs4:/data]
+    depends_on: [m1, m2, m3]
+  cs5:
+    <<: *gfs
+    command: [chunkserver, --id, cs5, --listen, "0.0.0.0:7200", --advertise, "cs5:7200", --dir, /data,
+              --masters, "m1:7000,m2:7000,m3:7000"]
+    volumes: [cs5:/data]
+    depends_on: [m1, m2, m3]
+
+  # One-shot client container: docker compose run --rm client <gfs command>
+  client:
+    <<: *gfs
+    profiles: [tools]
+    environment:
+      GFS_MASTERS: "m1:7000,m2:7000,m3:7000"
+    volumes: [clientlogs:/logs]
+    working_dir: /logs
+
+volumes:
+  m1: {}
+  m2: {}
+  m3: {}
+  cs1: {}
+  cs2: {}
+  cs3: {}
+  cs4: {}
+  cs5: {}
+  clientlogs: {}

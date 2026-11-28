@@ -1,0 +1,131 @@
+chaos: 5m0s of random faults (seed 42), 8 clients; events in /private/tmp/claude-501/-Users-chakradhar-Mtech-Sem3-Distributed-Systems-Project/c066fc11-b7f2-49f5-ad9e-bea7784c8b4a/scratchpad/exp3/chaos/events.csv
+00:39:18.007  fault kill-chunkserver   cs1   for 4s
+00:39:21.618  fault pause-chunkserver  cs2   for 2.3s
+00:39:25.254  fault kill-master        m3    for 1.6s
+00:39:28.293  fault kill-chunkserver   cs4   for 2.8s
+00:39:30.949  fault kill-client        client for 0s
+00:39:34.830  fault pause-chunkserver  cs5   for 1.1s
+00:39:37.415  fault kill-client        client for 0s
+00:39:39.727  fault armed-R1           m2    for 0s
+00:39:42.509  fault kill-leader        m2    for 1.1s
+00:39:45.392  fault kill-leader        m1    for 1.3s
+00:39:47.403  fault kill-chunkserver   cs1   for 2.6s
+00:39:51.004  fault kill-client        client for 0s
+00:39:56.907  fault partition-leader   m3    for 3.5s
+00:40:00.819  fault pause-chunkserver  cs4   for 1.4s
+00:40:04.306  fault partition-leader   m3    for 2.1s
+00:40:09.090  fault kill-leader        m3    for 1.3s
+00:40:10.837  fault kill-chunkserver   cs5   for 1.8s
+00:40:14.710  fault kill-client        client for 0s
+00:40:18.687  fault kill-chunkserver   cs4   for 1.9s
+00:40:20.609  fault armed-P1           cs3   for 0s
+00:40:22.350  fault pause-master       m1    for 2.5s
+00:40:25.441  fault kill-client        client for 0s
+00:40:28.039  fault armed-S1           cs5   for 0s
+00:40:30.602  fault crashpoint-fired   cs5   for 0s
+00:40:30.607  fault pause-master       m3    for 3.5s
+00:40:34.847  fault kill-client        client for 0s
+00:40:41.498  fault partition-leader   m1    for 1.5s
+00:40:46.504  fault armed-M2           m1    for 0s
+00:40:48.974  fault crashpoint-fired   m1    for 0s
+00:40:48.981  fault kill-leader        m3    for 1.5s
+00:40:53.907  fault pause-chunkserver  cs3   for 1.1s
+00:40:55.752  fault pause-chunkserver  cs5   for 1s
+00:40:57.233  fault kill-leader        m3    for 2.7s
+00:41:00.068  fault crashpoint-fired   cs3   for 0s
+00:41:00.077  fault kill-chunkserver   cs4   for 3.4s
+00:41:01.095  fault kill-leader        m1    for 2.1s
+00:41:03.302  fault kill-chunkserver   cs5   for 2.6s
+00:41:04.484  fault kill-client        client for 0s
+00:41:07.816  fault kill-chunkserver   cs5   for 2.8s
+00:41:09.974  fault kill-leader        m3    for 3.9s
+00:41:16.475  fault pause-master       m1    for 3.1s
+00:41:18.602  fault pause-chunkserver  cs4   for 3.5s
+00:41:22.427  fault armed-P1           cs2   for 0s
+00:41:24.374  fault kill-chunkserver   cs1   for 3.3s
+00:41:28.094  fault pause-chunkserver  cs2   for 2.8s
+00:41:33.519  fault partition-leader   m1    for 1.9s
+00:41:38.330  fault armed-R1           m1    for 0s
+00:41:40.238  fault kill-client        client for 0s
+00:41:42.993  fault armed-R1           m1    for 0s
+00:41:47.774  fault partition-leader   m1    for 2.7s
+00:41:53.666  fault crashpoint-fired   m1    for 0s
+00:41:53.668  fault crashpoint-fired   cs2   for 0s
+00:41:53.671  fault pause-master       m3    for 2.1s
+00:41:56.867  fault pause-chunkserver  cs4   for 2.7s
+00:41:59.461  fault kill-client        client for 0s
+00:42:01.419  fault kill-chunkserver   cs3   for 3.6s
+00:42:03.178  fault kill-master        m3    for 2.6s
+00:42:04.893  fault kill-client        client for 0s
+00:42:09.350  fault kill-master        m2    for 1.8s
+00:42:12.210  fault pause-chunkserver  cs3   for 4s
+00:42:15.796  fault armed-M2           m3    for 0s
+00:42:17.142  fault armed-R1           m3    for 0s
+00:42:20.174  fault crashpoint-fired   m3    for 0s
+00:42:20.183  fault kill-client        client for 0s
+00:42:22.487  fault pause-master       m2    for 3.7s
+00:42:29.869  fault armed-R1           m1    for 0s
+00:42:32.392  fault kill-chunkserver   cs1   for 1.2s
+00:42:35.008  fault crashpoint-fired   m1    for 0s
+00:42:35.013  fault armed-R1           m2    for 0s
+00:42:37.555  fault pause-chunkserver  cs4   for 1.3s
+00:42:43.569  fault crashpoint-fired   m2    for 0s
+00:42:43.583  fault kill-chunkserver   cs4   for 2.3s
+00:42:46.526  fault kill-leader        m1    for 1.4s
+00:42:48.579  fault kill-master        m1    for 2.7s
+00:42:50.247  fault pause-chunkserver  cs3   for 1.6s
+00:42:53.515  fault pause-master       m2    for 2.4s
+00:42:56.448  fault armed-P1           cs1   for 0s
+00:42:59.469  fault kill-client        client for 0s
+00:43:02.589  fault crashpoint-fired   cs1   for 0s
+00:43:02.606  fault kill-master        m1    for 3.5s
+00:43:05.237  fault kill-client        client for 0s
+00:43:07.831  fault armed-M2           m3    for 0s
+00:43:10.528  fault crashpoint-fired   m3    for 0s
+00:43:10.531  fault armed-R1           m2    for 0s
+00:43:13.502  fault kill-leader        m2    for 1.6s
+00:43:15.905  fault armed-M3           m1    for 0s
+00:43:17.119  fault crashpoint-fired   m1    for 0s
+00:43:18.123  fault partition-leader   m3    for 1.7s
+00:43:20.631  fault pause-chunkserver  cs4   for 3s
+00:43:22.453  fault kill-master        m3    for 1.5s
+00:43:25.135  fault kill-chunkserver   cs4   for 3.7s
+00:43:27.239  fault armed-S1           cs1   for 0s
+00:43:29.219  fault crashpoint-fired   cs1   for 0s
+00:43:29.226  fault pause-chunkserver  cs5   for 3s
+00:43:32.134  fault armed-P1           cs1   for 0s
+00:43:35.699  fault crashpoint-fired   cs1   for 0s
+00:43:35.706  fault kill-master        m3    for 1.5s
+00:43:39.217  fault kill-chunkserver   cs2   for 1.8s
+00:43:42.072  fault kill-leader        m2    for 2.7s
+00:43:45.175  fault kill-chunkserver   cs1   for 1.5s
+00:43:48.287  fault kill-master        m2    for 2.5s
+00:43:50.485  fault armed-P1           cs5   for 0s
+00:43:52.051  fault kill-master        m2    for 3s
+00:43:57.322  fault kill-master        m1    for 1.4s
+00:44:01.100  fault armed-S1           cs2   for 0s
+00:44:03.032  fault crashpoint-fired   cs2   for 0s
+00:44:03.041  fault armed-M2           m3    for 0s
+00:44:04.681  fault crashpoint-fired   m3    for 0s
+00:44:04.686  fault kill-master        m3    for 3.1s
+00:44:05.890  fault kill-client        client for 0s
+00:44:09.412  fault kill-master        m3    for 1.3s
+00:44:12.650  fault pause-chunkserver  cs2   for 1.1s
+00:44:14.809  fault armed-M3           m2    for 0s
+00:44:17.601  fault crashpoint-fired   m2    for 0s
+00:44:17.607  fault armed-S1           cs1   for 0s
+chaos: healing every fault and letting recovery finish
+
+faults injected: armed-M2=4 armed-M3=2 armed-P1=5 armed-R1=7 armed-S1=4 crashpoint-fired=16 kill-chunkserver=15 kill-client=14 kill-leader=10 kill-master=12 partition-leader=6 pause-chunkserver=14 pause-master=6
+client restarts: 14, appends acknowledged: 321329, worst latency: 7.668s
+
+verification: PASS
+  metadata   index 644799, hash 993e41ca8600a53a, 8 files, 723 chunks, 0 under-replicated
+  storage    2169 replicas read, 321339 records, 230 padding ranges, 0 duplicate copies
+  clients    8 logs, 321339 intents, 321331 acknowledged (85 via dedup), unacked: 8 stored once, 0 not stored
+  I1 acknowledged requests stored exactly once  ok
+  I2 no request stored more than once           ok
+  I3 every record matches a client intent       ok
+  I4 replicas identical and well-formed         ok
+  I5 metadata replicas identical                ok
+  I6 no unfinished operations                   ok

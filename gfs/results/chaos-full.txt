@@ -1,0 +1,62 @@
+chaos: 2m0s of random faults (seed 7), 8 clients; events in /private/tmp/claude-501/-Users-chakradhar-Mtech-Sem3-Distributed-Systems-Project/c066fc11-b7f2-49f5-ad9e-bea7784c8b4a/scratchpad/exp3/chaos-full/events.csv
+00:44:31.492  fault kill-leader        m1    for 1.9s
+00:44:32.661  fault kill-chunkserver   cs3   for 2.4s
+00:44:37.249  fault partition-leader   m3    for 2s
+00:44:42.275  fault kill-client        client for 0s
+00:44:43.636  fault kill-chunkserver   cs3   for 2.6s
+00:44:46.851  fault kill-client        client for 0s
+00:44:49.031  fault kill-leader        m3    for 3.1s
+00:44:52.669  fault kill-master        m2    for 2.6s
+00:44:56.247  fault armed-S1           cs5   for 0s
+00:44:57.993  fault crashpoint-fired   cs5   for 0s
+00:44:58.007  fault armed-M1           m1    for 0s
+00:44:59.692  fault crashpoint-fired   m1    for 0s
+00:44:59.699  fault kill-master        m3    for 2.9s
+00:45:01.944  fault kill-client        client for 0s
+00:45:03.301  fault kill-client        client for 0s
+00:45:06.095  fault kill-chunkserver   cs5   for 3.5s
+00:45:09.853  fault pause-master       m1    for 2s
+00:45:15.397  fault partition-leader   m3    for 2.9s
+00:45:19.543  fault kill-leader        m3    for 2.9s
+00:45:23.363  fault kill-leader        m2    for 1.5s
+00:45:27.698  fault kill-client        client for 0s
+00:45:29.750  fault kill-chunkserver   cs3   for 2.5s
+00:45:33.167  fault kill-master        m1    for 2.5s
+00:45:36.573  fault kill-leader        m2    for 1.5s
+00:45:38.183  fault pause-master       m3    for 2.8s
+00:45:41.195  fault armed-P1           cs2   for 0s
+00:45:44.236  fault armed-M1           m1    for 0s
+00:45:46.822  fault crashpoint-fired   m1    for 0s
+00:45:46.843  fault kill-client        client for 0s
+00:45:49.070  fault pause-chunkserver  cs1   for 2.4s
+00:45:51.412  fault kill-client        client for 0s
+00:45:52.747  fault kill-master        m1    for 3.1s
+00:45:56.907  fault kill-leader        m2    for 3.6s
+00:46:00.859  fault kill-leader        m3    for 3.5s
+00:46:04.128  fault pause-chunkserver  cs5   for 3.7s
+00:46:05.153  fault armed-M1           m1    for 0s
+00:46:06.485  fault kill-leader        m1    for 3.3s
+00:46:10.737  fault pause-master       m2    for 3.9s
+00:46:15.071  fault pause-chunkserver  cs2   for 2.4s
+00:46:19.060  fault kill-client        client for 0s
+00:46:22.357  fault pause-chunkserver  cs3   for 2.7s
+00:46:24.096  fault kill-client        client for 0s
+00:46:26.838  fault armed-M1           m3    for 0s
+00:46:29.013  fault crashpoint-fired   m3    for 0s
+00:46:29.022  fault kill-chunkserver   cs1   for 1.5s
+chaos: healing every fault and letting recovery finish
+00:46:29.028  restart cs1
+
+faults injected: armed-M1=4 armed-P1=1 armed-S1=1 crashpoint-fired=4 kill-chunkserver=5 kill-client=9 kill-leader=8 kill-master=4 partition-leader=2 pause-chunkserver=4 pause-master=3
+client restarts: 9, appends acknowledged: 2135, worst latency: 5.372s
+
+verification: PASS
+  metadata   index 5154, hash e0ebebf0b5104df3, 8 files, 36 chunks, 0 under-replicated
+  storage    108 replicas read, 2139 records, 39 padding ranges, 0 duplicate copies
+  clients    8 logs, 2144 intents, 2136 acknowledged (43 via dedup), unacked: 3 stored once, 5 not stored
+  I1 acknowledged requests stored exactly once  ok
+  I2 no request stored more than once           ok
+  I3 every record matches a client intent       ok
+  I4 replicas identical and well-formed         ok
+  I5 metadata replicas identical                ok
+  I6 no unfinished operations                   ok

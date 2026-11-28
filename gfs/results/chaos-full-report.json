@@ -1,0 +1,48 @@
+{
+  "acked": 2135,
+  "client_restarts": 9,
+  "duration_s": 120,
+  "faults": {
+    "armed-M1": 4,
+    "armed-P1": 1,
+    "armed-S1": 1,
+    "crashpoint-fired": 4,
+    "kill-chunkserver": 5,
+    "kill-client": 9,
+    "kill-leader": 8,
+    "kill-master": 4,
+    "partition-leader": 2,
+    "pause-chunkserver": 4,
+    "pause-master": 3
+  },
+  "max_latency_ms": 5372,
+  "seed": 7,
+  "verify": {
+    "ok": true,
+    "violations": {
+      "I1": 0,
+      "I2": 0,
+      "I3": 0,
+      "I4": 0,
+      "I5": 0,
+      "I6": 0
+    },
+    "examples": null,
+    "files": 8,
+    "chunks": 36,
+    "replicas_read": 108,
+    "records": 2139,
+    "pads": 39,
+    "clients": 8,
+    "intents": 2144,
+    "acked": 2136,
+    "acked_via_dedup": 43,
+    "unacked_present": 3,
+    "unacked_absent": 5,
+    "duplicates": 0,
+    "metadata_index": 5154,
+    "metadata_hash": "e0ebebf0b5104df3275abeaa2117c1aa538d7d74fda12d2cff02c5420e26161c",
+    "under_replicated": 0,
+    "quiesce_wait_ms": 1011
+  }
+}

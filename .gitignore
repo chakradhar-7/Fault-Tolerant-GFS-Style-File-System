@@ -1,0 +1,15 @@
+# old copies and documents not part of the project
+/gfs 2/
+/gfs.zip
+/GFS_Project14_Compliance_Review.docx
+/Project_topics.pdf
+
+# generated / local-only
+gfs/bin/
+gfs/run/
+gfs/.venv/
+__pycache__/
+.DS_Store
+*.aux
+*.log
+*.synctex.gz

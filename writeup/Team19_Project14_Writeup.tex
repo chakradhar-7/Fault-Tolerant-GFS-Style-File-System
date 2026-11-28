@@ -1,0 +1,159 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=1.8cm]{geometry}
+\usepackage[compact]{titlesec}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{enumitem}
+\setlist{nosep,leftmargin=1.5em}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4pt}
+
+\begin{document}
+
+\begin{center}
+{\Large\textbf{GFS with Reliable Append and Metadata Recovery}}\\[6pt]
+Distributed Systems --- Project Write-up\\[2pt]
+Project No.\ 14 \hspace{2em} Team ID: 19\\[2pt]
+Kotha Chakradhar (2025201053) \hspace{2em} Kagana Karthikeya (2025201071)
+\end{center}
+
+\section{Project Description}
+
+We will build a distributed file system modelled on the Google File System (GFS),
+focusing on \emph{record append}: many clients append records to a shared file and
+the system chooses where each record goes. In the original GFS, a client that retries
+a failed append can leave duplicate records in the file, and the master's metadata
+depends on a single machine. Our system addresses both problems. Each append carries
+a request ID chosen by the client. The master's metadata is replicated on three
+servers using the Raft consensus algorithm. File data is stored on five chunk servers,
+with each chunk kept on three of them.
+
+\textbf{Components.}
+(1) A \emph{metadata service} of three master replicas. The Raft leader handles
+requests. The replicated state holds the file namespace, the chunk table (replica
+locations, version numbers, leases) and an \emph{append table} that records the status
+of every request ID (PENDING, COMMITTED or ABORTED).
+(2) Five \emph{chunk servers} that store chunks as local files, check them with CRC-32
+checksums and keep a local journal of applied appends.
+(3) A \emph{client library} that assigns request IDs, retries failed requests and keeps
+a durable log of its requests.
+
+\textbf{Append protocol.}
+\begin{enumerate}
+  \item The client assigns the request ID (client ID, sequence number) and writes
+        \texttt{INTENT}(ID, hash of data) to its local log with \texttt{fsync}
+        \emph{before} sending anything. Every retry reuses this ID.
+  \item \textbf{Prepare.} The leader looks up the ID. If the ID is COMMITTED, the leader
+        returns the original offset and nothing is written again. If it is PENDING, the
+        leader returns the same reservation. Otherwise the leader reserves a chunk,
+        offset and length (opening a new chunk if the record does not fit) and commits
+        a PENDING entry through Raft.
+  \item \textbf{Write.} The client sends the record to the primary chunk server (the
+        replica holding the lease). The primary writes it at the reserved offset and
+        forwards it to the two secondaries. Each record has a header with its request
+        ID, length and CRC-32. Writes are \texttt{fsync}'d and idempotent, and writes
+        carrying an old chunk version are rejected.
+  \item \textbf{Commit.} The leader changes the entry to COMMITTED through Raft and
+        replies. The client then logs \texttt{ACKED}(ID, offset).
+\end{enumerate}
+
+\textbf{Acknowledgement rule.} An append is acknowledged only when the record is
+durable on all three replicas of its chunk \emph{and} its COMMITTED status is stored
+on a majority (two of three) of the metadata replicas.
+
+\textbf{Recovery.} Every newly elected leader, and a periodic background task, checks
+each PENDING append. If all replicas hold a valid copy of the record, the append is
+rolled forward to COMMITTED. Otherwise it is aborted, the chunk version is incremented
+so that late writes are rejected, and the reserved range is overwritten with padding;
+a later retry then receives a new reservation. These changes are conditional Raft
+entries, so a client retry and the recovery task can never both succeed for the same
+request.
+
+\section{Goals}
+\begin{itemize}
+  \item \textbf{Exactly-once append:} a retried request never creates an extra record,
+        even if the master crashes during the append.
+  \item \textbf{Durable, replicated metadata:} three replicas kept consistent by Raft,
+        with a durable log and snapshots, and automatic leader failover without losing
+        committed metadata.
+  \item \textbf{Defined completion:} a request ID assigned before transmission, a
+        persisted completion status for every request, and a precise rule for when an
+        append is acknowledged.
+  \item \textbf{Crash recovery:} inject crashes at the points below, including between
+        metadata and chunk updates, and reconcile the unfinished operations.
+  \item \textbf{Verification:} automatically compare the records stored on every replica
+        with the clients' logs of acknowledged requests.
+  \item \textbf{Evaluation:} measure failover time, recovery time, append latency and
+        throughput, and the cost of deduplication.
+\end{itemize}
+
+\begin{center}
+\small
+\begin{tabular}{lll}
+\hline
+Point & Crash location & Expected result \\
+\hline
+M1 & Master, before PENDING is committed & Retry gets a new reservation \\
+M2 & Master, after PENDING is committed, before reply & Retry gets the same reservation \\
+M3 & After the chunk write, before metadata COMMIT & Retry or recovery rolls it forward \\
+M4 & Master, after COMMIT, before reply & Retry gets the original offset; no extra record \\
+P1 & Primary, after local write, before forwarding & Recovery aborts it; retry writes again \\
+S1 & Secondary, in the middle of a write & Bad CRC detected; append aborted \\
+C1/C2 & Client, before sending / before logging the ACK & Record stored at most once \\
+\hline
+\end{tabular}
+\end{center}
+
+In addition, we will kill and pause master and chunk server processes at random times
+and cut the leader off from the network.
+
+\section{Tools and Technologies}
+\begin{itemize}
+  \item \textbf{Go (1.22 or later):} language for all components (master, chunk server,
+        client library and command-line tool, fault injector, verifier).
+  \item \textbf{gRPC and Protocol Buffers:} communication between all components; gRPC
+        interceptors are used to drop or delay messages during tests.
+  \item \textbf{hashicorp/raft with raft-boltdb:} Raft consensus for the three metadata
+        replicas, with a durable (\texttt{fsync}'d) log and snapshots. We implement the
+        replicated state machine, deduplication and recovery on top of it.
+  \item \textbf{bbolt:} embedded key-value store for each chunk server's journal; chunk
+        data is kept in plain files.
+  \item \textbf{Docker and Docker Compose:} run 3 masters, 5 chunk servers and the
+        clients as containers, and inject crashes, pauses and network partitions.
+  \item \textbf{Supporting tools:} Go's testing tools and race detector for unit and
+        integration tests; Python (pandas, matplotlib) for analysing and plotting
+        results; Git and GitHub for version control.
+\end{itemize}
+
+\section{Special System Requirements}
+
+No RCE, GPU or other special computing resources are needed. The whole system runs on
+a single laptop (Apple Silicon Mac, 10 cores, 16\,GB RAM) as about ten Docker
+containers. All software used is free. If time permits, we may also run the system on
+a few lab machines to measure behaviour over a real network.
+
+\section{Expected Outcomes}
+\begin{itemize}
+  \item A working GFS-style file system: a three-replica metadata service, five chunk
+        servers, and a client library with a command-line tool (create, append, read,
+        list).
+  \item A fault-injection harness with named crash points and a random fault schedule.
+  \item A verifier that reads raw chunk data from every replica and checks that:
+        (i) every acknowledged request appears exactly once;
+        (ii) no request appears more than once;
+        (iii) every record matches a client's logged request and data hash;
+        (iv) all replicas of committed data are identical;
+        (v) the three metadata replicas have identical state; and
+        (vi) no PENDING operations remain after recovery.
+  \item Results showing zero violations over repeated runs of every crash point (about
+        100 runs each) and the random fault runs, compared with a baseline that has
+        deduplication turned off and is expected to produce duplicate records.
+  \item Measurements of leader failover time, recovery time, append latency and
+        throughput, and time to restore three replicas after a chunk server failure.
+  \item Deliverables: source code with a README and Docker Compose setup, test and
+        experiment scripts, a final report, and a live demonstration in which the
+        master is crashed during an append and the verifier confirms that no extra
+        record was created.
+\end{itemize}
+
+\end{document}

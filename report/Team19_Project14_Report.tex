@@ -1,0 +1,574 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage{array}
+\usepackage[hidelinks]{hyperref}
+\setlist{nosep,leftmargin=1.5em}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\graphicspath{{figures/}}
+
+\begin{document}
+
+\begin{center}
+{\LARGE\textbf{GFS with Reliable Append and Metadata Recovery}}\\[8pt]
+{\large Distributed Systems --- Final Project Report}\\[4pt]
+Project No.\ 14 \hspace{2em} Team ID: 19\\[2pt]
+Kotha Chakradhar (2025201053) \hspace{2em} Kagana Karthikeya (2025201071)
+\end{center}
+
+\begin{abstract}
+\noindent
+We built a distributed file system modelled on the Google File System (GFS) that makes record append
+exactly-once. In GFS, a client that retries an append whose acknowledgement was lost can store the
+record twice, and the master's metadata depends on one machine. In our system every append carries a
+request ID that the client writes to a durable log before sending and reuses on every retry. The
+completion status of every request ID is part of the master's metadata, which three replicas keep
+consistent with Raft. A retry that reaches a new leader after a crash is therefore answered with the
+original result instead of being executed again. Five chunk servers store the data with three replicas
+per chunk. Unfinished appends left by crashes are reconciled by the leader: rolled forward when every
+replica holds the record, otherwise aborted and overwritten with a padding record that also fences late
+writes. We injected crashes at twelve named points, including between metadata and chunk updates,
+1{,}200 times in total, and ran random-fault experiments with process kills, pauses and
+network partitions under load. A verifier that reads the raw bytes of every replica and compares them
+with every client's log found no lost acknowledged appends and no duplicates in any run, including a run of the cluster as Docker containers, while the same
+crashes with deduplication switched off produced 253 duplicate records. A new leader
+takes over in about 1{,}030\,ms, and the system sustains 4{,}169 acknowledged
+appends per second with 32 clients on a single laptop.
+\end{abstract}
+
+\section{Introduction}
+
+GFS~\cite{gfs} introduced \emph{record append}: many clients append records to one file concurrently
+and the system, not the client, chooses the offset. Record append is at-least-once. If an append fails
+on some replica, or its acknowledgement is lost, the client retries, and the record may be written
+again at a different offset. Applications must tolerate duplicates and padding themselves. GFS also
+keeps its metadata on a single master, relying on an operation log and external restart for recovery.
+
+The goal of this project, as specified in the problem statement, was a GFS-inspired file system with
+record append and durable, replicated master metadata, in which retried appends are deduplicated using
+request identifiers. Concretely:
+\begin{itemize}
+  \item a request ID is assigned before transmission and the completion status of each request is
+        persisted;
+  \item the moment at which an append is acknowledged is precisely defined;
+  \item three metadata replicas run consensus and a master crash during an append does not create an
+        extra record when the request is retried;
+  \item crashes between metadata and chunk updates are injected, unfinished operations are reconciled,
+        and the stored records are compared with the clients' logs of acknowledged requests.
+\end{itemize}
+
+This report describes the design (Section~\ref{sec:design}), the recovery mechanisms
+(Section~\ref{sec:recovery}), the implementation and test harness (Section~\ref{sec:impl}), and the
+experimental results (Section~\ref{sec:eval}), and ends with a discussion of trade-offs and
+limitations.
+
+\section{Background}
+
+\textbf{GFS.} Files are split into fixed-size chunks (64\,MB), each stored on three chunk servers. The
+master holds the namespace and chunk locations and grants a \emph{lease} to one replica of each chunk,
+the primary, which orders mutations. For record append the client pushes data to all replicas and asks
+the primary to append; the primary picks the offset and forwards the operation to the secondaries.
+
+\textbf{Raft.} Raft~\cite{raft} replicates a log of commands across a cluster. An entry is committed once
+it is stored on a majority, and every elected leader holds every committed entry (leader completeness).
+Applying the committed log in order to a deterministic state machine yields identical state on every
+replica. We use the hashicorp/raft library and implement the state machine ourselves.
+
+\textbf{Exactly-once requests.} The standard technique for making retries safe is to give each request
+a unique ID and keep a durable record of completed requests, so that a retry returns the saved result.
+RIFL~\cite{rifl} formalised this for linearizable RPCs; our request table applies the same idea to
+record append, with the table itself replicated by Raft so that it survives master failover.
+
+\section{Design}\label{sec:design}
+
+\subsection{Components}
+
+\begin{itemize}
+  \item \textbf{Three master replicas.} The Raft leader serves every client request; followers answer
+        \texttt{NOT\_\allowbreak LEADER} with a hint. The replicated state holds the namespace, every chunk (replica
+        set, version, reserved ranges, readable watermark), the \emph{request table} (one entry per request
+        ID with status \texttt{PENDING}, \texttt{COMMITTED} or \texttt{ABORTED}) and the registered chunk
+        servers. Every input the state machine needs, including the current time and placement decisions,
+        is part of the Raft command, so all replicas compute identical state.
+  \item \textbf{Five chunk servers.} Chunks are plain files. A per-server journal (bbolt) records which
+        record or padding occupies each reserved offset. Data is written and synced before its journal
+        entry, so the journal never refers to bytes that are not on disk.
+  \item \textbf{Clients.} Each client has a 16-byte random ID and a JSON-lines request log on local disk,
+        synced on every line: \texttt{intent} before a request is first sent, \texttt{acked} after the
+        acknowledgement, \texttt{gaveup} if it stops retrying.
+\end{itemize}
+
+\textbf{Records.} Every reserved range holds exactly one self-describing record: a 48-byte header (magic
+number, kind data/padding, length, attempt number, CRC-32C of the payload, client ID, sequence number,
+header CRC) followed by the payload. Chunk contents can therefore be parsed and validated without any
+metadata, which the verifier exploits.
+
+\subsection{The append protocol}
+
+A request ID is the pair (client ID, sequence number). An append proceeds as follows.
+\begin{enumerate}
+  \item \textbf{Intent.} The client syncs an \texttt{intent} line (ID, path, length, CRC and SHA-256 of
+        the payload) to its log \emph{before} sending anything. All retries, including retries by a
+        restarted client, reuse the ID.
+  \item \textbf{Prepare.} The leader looks the ID up in the request table. If it is \texttt{COMMITTED},
+        the leader returns the original chunk and offset and nothing is written again. If it is
+        \texttt{PENDING}, the leader returns the existing reservation. Otherwise it reserves the next
+        range of the file's last chunk (opening a new chunk on three live servers if the record does not
+        fit; records are at most a quarter of a chunk) and commits a \texttt{PENDING} entry through Raft.
+  \item \textbf{Write.} The client sends the framed record to the primary (the replica holding the
+        chunk's lease), which verifies both checksums, writes and syncs it, and forwards it to the two
+        secondaries. The primary replies OK only when all three replicas have it on disk.
+  \item \textbf{Commit.} The leader changes the range and the request entry to \texttt{COMMITTED}
+        through Raft. The command is conditional: it applies only if that attempt is still
+        \texttt{PENDING}.
+  \item \textbf{Acknowledged.} The client syncs an \texttt{acked} line with the chunk and offset.
+\end{enumerate}
+
+The master, not the primary, chooses the offset. The reservation is in the replicated metadata before
+any byte is written, so a retry always targets the same bytes and recovery knows exactly where to look.
+Chunk-server writes are \emph{idempotent} (the same attempt at the same offset succeeds again) and
+\emph{fenced} (a padded range rejects writes).
+
+If the client does not receive the commit reply, the outcome is unknown. The client then restarts the
+protocol at step 2 with the same request ID; the request table answers.
+
+\subsection{Acknowledgement rule}
+
+An append is acknowledged if and only if (a) the record is durable on every replica of its reservation
+(three chunk servers), and (b) its \texttt{COMMITTED} status is in the Raft log of a majority (two of
+three) of the metadata replicas. The client writes \texttt{acked} only after both hold.
+
+Consequently an acknowledged record survives the loss of any one master and of any two of its three
+chunk servers, and every later prepare of its request ID, on any future leader, reports it as committed.
+A request that was logged but never acknowledged may be stored once or not at all; never twice.
+
+\textbf{Scope of the guarantee.} The exactly-once property is about record identity: a request ID is
+stored at most once, and exactly once if it was acknowledged. It holds under the failure model we
+designed and tested for: processes crash and restart (crash-stop, with torn or corrupted bytes caught by
+checksums), each client keeps its ID and request log, a majority of masters eventually comes back, and at
+least one replica of each chunk keeps its disk. It is not a general transactional guarantee: a client that
+loses its request log can no longer retry its unfinished requests under their IDs (those may then be
+stored once or not at all, still never twice), and malicious (Byzantine) behaviour or the loss of every
+replica of a chunk is outside the model.
+
+\subsection{Deduplication state and its garbage collection}
+
+The request table is part of the Raft state machine, so it survives restarts and leader changes and is
+included in snapshots. Each prepare carries the client's \emph{acknowledged-through} number: every
+sequence number up to it is acknowledged and logged by the client and will never be retried. The masters
+delete finished entries at or below it and reject a prepare below it as \texttt{STALE}, which keeps the
+table bounded.
+
+\subsection{Leases}
+
+The leader grants the primary of a chunk a 10\,s lease. Unlike in GFS, correctness does not depend on
+the lease being exclusive: offsets are assigned by the master, reservations never overlap, and writes are
+idempotent per attempt, so two primaries could only ever write identical bytes into the same range. A
+new leader therefore grants leases immediately after failover. If a primary restarts and forgets its
+lease, the client reports the rejection and the leader re-grants at once.
+
+\section{Recovery}\label{sec:recovery}
+
+\subsection{Reconciling unfinished appends}
+
+A crash anywhere between steps 2 and 4 leaves a range \texttt{PENDING}. The leader's reconciler resolves
+a range when it has been pending longer than a timeout (3\,s), or immediately when the client reports
+that its write for that attempt failed. It asks every replica of the reservation what it holds at that
+offset.
+\begin{itemize}
+  \item If \textbf{every replica holds the exact record with valid checksums}, the range is rolled
+        forward to \texttt{COMMITTED}. The record exists exactly once; the client may not have been told,
+        which the acknowledgement rule allows.
+  \item \textbf{Otherwise} a Raft command marks the attempt \texttt{ABORTED}. The reconciler then
+        overwrites the range on every replica with a padding record and finally marks it
+        \texttt{PADDED}. Padding fences the range: a delayed write of the aborted attempt is rejected, so
+        it cannot reappear after the retry has stored the record elsewhere. Replicas that cannot be padded
+        are removed from the chunk's replica set; the chunk is sealed and later re-replicated.
+\end{itemize}
+The client's commit, the roll-forward and the abort are all conditional on the attempt being
+\texttt{PENDING}. Raft totally orders them, so only the first can succeed. Readers read only the
+\emph{resolved} prefix of a chunk (committed and padded ranges), so a pending append is never visible.
+If the leader crashes between the abort and the padding, the next leader finds an \texttt{ABORTED} range
+in the replicated state and completes the padding.
+
+\subsection{Master failover}
+
+Followers start an election when they miss the leader's heartbeats for 500\,ms. Before serving, a new
+leader waits on a Raft \emph{barrier}, so that every entry committed by earlier leaders has been applied
+to its state machine; without this, a retry could be served before the corresponding \texttt{COMMITTED}
+entry is visible. Leader-only soft state (chunk-server liveness, leases, ongoing copies) starts fresh
+with a grace period. A partitioned old leader cannot commit, steps down after its leader lease (250\,ms)
+expires, and never returns uncommitted state, because its state machine contains only committed entries.
+
+\subsection{Chunk-server failure and re-replication}
+
+Chunk servers heartbeat every second; a server is considered dead after 4\,s of silence, or at once when
+an RPC to it fails during recovery or lease granting (its next heartbeat restores it). Chunks that lose a
+replica are sealed so that new appends go to a fresh chunk on healthy servers. Once every range of a
+sealed chunk is resolved its bytes are final; the leader then copies it from a live replica to another
+server and swaps the replica set in one Raft command. Copies are made only of sealed, resolved chunks,
+so a copy can never miss a record that is still being written. Replicas that the master no longer lists
+are deleted through the heartbeat reply.
+
+\section{Implementation and test harness}\label{sec:impl}
+
+The system is written in Go (about 6{,}600 lines plus 600 lines of tests) as a single binary that runs
+every role. Components communicate over gRPC with Protocol Buffers (258 lines of service definitions).
+Consensus uses hashicorp/raft with a bbolt-backed, synced log and file snapshots; the chunk-server
+journal also uses bbolt.
+
+\begin{center}
+\small
+\begin{tabular}{lrp{9cm}}
+\toprule
+Package & Lines & Contents \\
+\midrule
+\texttt{master}      & 1{,}688 & state machine, Raft setup, handlers, reconciler, re-replication \\
+\texttt{chunkserver} & 682 & chunk storage and journal, data path, heartbeats \\
+\texttt{client}      & 667 & request IDs, durable log, append protocol, reads \\
+\texttt{verify}      & 372 & invariant checker \\
+\texttt{lab}         & 1{,}822 & process cluster, crash trials, chaos, failover, recovery, benchmarks \\
+five helper packages & 930 & record format (\texttt{record}), crash points (\texttt{failpoint}), durability modes (\texttt{durable}), networking (\texttt{netx}), load generator (\texttt{workload}) \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{Crash points.} Twelve named crash points are compiled into the code
+(Table~\ref{tab:points}). When armed (by environment variable or at run time through an admin RPC), a
+crash point kills the process with \texttt{SIGKILL}: no deferred code runs and nothing is flushed. The
+points cover the master (M1--M4), recovery (R1), chunk servers (P1, P2, S1, where S1 writes half a record
+before dying) and clients (C1--C4), and include both directions of a crash between metadata and chunk
+updates: M2 and C4 (metadata updated, chunks not) and M3 and C3 (chunks updated, metadata not).
+
+\textbf{Harness.} \texttt{gfs lab} runs the cluster as separate operating-system processes on one machine,
+so every crash is a real process death. It can kill, pause (\texttt{SIGSTOP}) and restart any process,
+arm crash points, and partition a master from the others by blocking its Raft connections in both
+directions.
+
+\textbf{Verifier.} After an experiment the verifier waits until recovery has finished, reads the raw bytes
+of every chunk from every replica (independently of the master's view of what each file contains), parses
+every record by its header, and checks six invariants against all client logs:
+\begin{enumerate}[label=I\arabic*]
+  \item every acknowledged request is stored exactly once, at the chunk and offset it was acknowledged with;
+  \item no request is stored more than once, acknowledged or not;
+  \item every stored record matches a logged client intent (path, length and SHA-256 of the payload);
+  \item all replicas of a chunk hold identical bytes and parse cleanly;
+  \item all three metadata replicas have the same state hash at the same applied index;
+  \item no unfinished (\texttt{PENDING} or \texttt{ABORTED}) operations remain.
+\end{enumerate}
+It also asks every chunk server which chunks it holds and reports copies left on servers that are no
+longer in a chunk's replica set. Such copies are never read, and heartbeat garbage collection deletes
+them; the count is reported for information.
+
+\textbf{Durability modes.} Every process takes \texttt{-{}-durability full|fsync|none}. On macOS,
+\texttt{full} issues \texttt{fcntl(F\_FULLFSYNC)}, which also flushes the drive's cache: explicitly (file
+\texttt{fullsync\_darwin.go} of package \texttt{durable}) for chunk data and client logs, and through Go's
+\texttt{os.File.Sync} (which makes the same call on macOS) for the bbolt-backed Raft log and journal. A
+benchmark in the same package measures 3.9\,ms per \texttt{full} sync on the test machine; \texttt{fsync} uses plain \texttt{fsync(2)} (0.045\,ms), which survives process and
+operating-system crashes; \texttt{none} does not sync. Process crashes, which are what the experiments
+inject, are survived by every mode, so correctness experiments run with \texttt{fsync}, one random-fault
+run repeats with \texttt{full}, and the throughput benchmark compares all three.
+
+\textbf{Automated tests.} \texttt{go test ./...} runs unit tests of the record format, the state
+machine (deduplication, conditional commit and abort, padding, chunk roll-over, garbage collection,
+snapshot round-trip and determinism) and the chunk store (idempotent and fenced writes, torn records,
+restart); an in-process cluster test with a leader failover in the middle of a concurrent workload; and
+a real-process test of the key requirement, which arms crash point M4 on the leader of a 3-master,
+5-chunk-server cluster and checks that the retried request is answered from the request table and stored
+exactly once, while the same scenario with deduplication off stores it twice. The whole suite also passes
+under Go's race detector. The code builds with Go 1.26 or later, the minimum required by its
+dependencies (gRPC, x/net, raft-boltdb).
+
+\section{Evaluation}\label{sec:eval}
+
+All experiments ran on one Apple M5 laptop (10 cores, 16\,GB RAM, macOS) with 3 masters and 5 chunk
+servers as separate processes on the loopback interface, all sharing one SSD. Correctness experiments
+used 1\,MB chunks so that appends cross chunk boundaries often.
+
+\subsection{Correctness under crashes}
+
+For each crash point, one cluster ran 100 trials. A trial arms the crash point on the right process (the
+current leader for M1--M4 and R1; a lease-holding chunk server for P1 and P2; a random chunk server for S1;
+the client process for C1--C4), runs 4 clients appending 10 records each to 8 files, restarts whatever
+crashed after a random 0.3--1.5\,s, restarts crashed clients so they resume their unfinished requests, and
+then runs the verifier over \emph{everything} written to that cluster so far. Table~\ref{tab:points}
+summarises the 1{,}200 trials.
+
+\begin{table}[h]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{llrrrrrr}
+\toprule
+Point & Crash location & Trials & Fired & Failing & Acked & Via dedup & Padded \\
+\midrule
+M1 & master, before \texttt{PENDING} is committed      & 100 & 100 & 0 & 4{,}000 & 12  & 0 \\
+M2 & master, \texttt{PENDING} committed, before reply   & 100 & 100 & 0 & 4{,}000 & 11  & 0 \\
+M3 & master, chunks written, before commit            & 100 & 100 & 0 & 4{,}000 & 20  & 0 \\
+M4 & master, \texttt{COMMITTED}, before reply         & 100 & 100 & 0 & 4{,}000 & 214 & 0 \\
+R1 & recovery, \texttt{ABORTED}, before padding       & 100 & 100 & 0 & 3{,}984 & 93  & 298 \\
+P1 & primary, local write, before forwarding          & 100 & 80  & 0 & 11{,}360 & 0  & 320 \\
+P2 & primary, all replicas written, before reply     & 100 & 77  & 0 & 11{,}600 & 0  & 307 \\
+S1 & secondary, torn write                            & 100 & 96  & 0 & 7{,}560 & 0   & 454 \\
+C1 & client, intent logged, before send               & 100 & 100 & 0 & 3{,}970 & 41  & 5 \\
+C2 & client, acknowledged, before logging it         & 100 & 100 & 0 & 3{,}979 & 180 & 1 \\
+C3 & client, chunks written, before commit            & 100 & 100 & 0 & 3{,}990 & 154 & 0 \\
+C4 & client, reserved, before writing                 & 100 & 100 & 0 & 3{,}988 & 14  & 11 \\
+\midrule
+\multicolumn{2}{l}{\textbf{All crash points}} & \textbf{1{,}200} & \textbf{1{,}153} & \textbf{0} & \textbf{66{,}431} & & \\
+\bottomrule
+\end{tabular}
+\caption{Crash-point trials with deduplication on. \emph{Fired}: trials in which the crash really happened.
+\emph{Failing}: trials in which any of I1--I6 was violated. \emph{Via dedup}: acknowledged requests whose
+acknowledgement came from the request table (cumulative per point). \emph{Padded}: aborted ranges
+(cumulative).}
+\label{tab:points}
+\end{table}
+
+\textbf{No trial violated any invariant.} The crash fired in 1{,}153 of the 1{,}200 trials. The three
+chunk-server points fire only when the armed server acts as primary (P1, P2) or secondary (S1) during the
+trial; the harness re-arms a different server up to four times, and the remaining trials still ran their
+workload and verification. Two columns show the mechanisms at work. \emph{Via dedup} is large exactly where
+the record was committed but the client did not learn of it: after M4 (214) and after a client crash (C2:
+180, C3: 154), the retry was answered from the request table. \emph{Padded} is large where a write failed
+part-way (P1, P2, S1) and where recovery itself was crashed (R1): those attempts were aborted and fenced, and
+the retry stored the record elsewhere.
+
+\subsection{Baseline without deduplication}
+
+The same crash points were run with deduplication switched off (every prepare makes a new reservation), 30
+trials each (Table~\ref{tab:baseline}, Figure~\ref{fig:dup}).
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{lrrrr}
+\toprule
+Point & Trials & Failing verification & Duplicate records & Acknowledged requests stored twice \\
+\midrule
+M4 & 30 & 30 & 75  & 75 \\
+C2 & 30 & 30 & 75  & 75 \\
+C3 & 30 & 30 & 103 & 103 \\
+P2 & 30 & 0  & 0   & 0 \\
+\bottomrule
+\end{tabular}
+\caption{Deduplication off: the same crashes now leave duplicate records (with deduplication on: none).}
+\label{tab:baseline}
+\end{table}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.78\textwidth]{duplicates.png}
+\caption{Duplicate records per crash point with deduplication off; with it on, every point had zero.}
+\label{fig:dup}
+\end{figure}
+
+Every M4, C2 and C3 trial failed I1 and I2: the retry of a committed or fully written request stored the
+record a second time, 253 duplicates in total. P2 produced none even here: the primary died before replying,
+recovery aborted and padded the attempt, and only then did the retry write a new one. This shows that the
+two mechanisms are complementary: the request table covers lost acknowledgements, fencing covers failed
+writes. It also confirms that the verifier detects the failures it is meant to detect.
+
+\subsection{Random faults under load}
+
+Eight clients appended continuously for 5 minutes while a fault was injected every 1--4\,s: 99 faults in total:
+10 leader kills, 12 kills of a randomly chosen master, 6 leader partitions, 6 master pauses, 15 chunk-server
+kills, 14 chunk-server pauses, 22 armed crash points (16 of which fired) and 14 client-process kills (each
+followed by a restart that resumed its unfinished requests). The run acknowledged 321{,}329 appends; the
+worst append took 7.7\,s (while a paused chunk server was being detected). After healing every fault the
+verifier read 2{,}169 chunk replicas holding 321{,}339 records and found \textbf{no violation}: no
+duplicates, every acknowledged record exactly where it was acknowledged, all 723 chunks back at three
+replicas, and the three masters identical. A 2-minute run with \texttt{full} durability (41 faults, 2{,}135
+appends) also passed.
+
+\subsection{Leader failover}
+
+The leader was killed 30 times under a 4-client load (Table~\ref{tab:failover}, Figure~\ref{fig:failover}).
+A new leader was ready (elected and past its barrier) after a median of 1.03\,s, and clients had their next
+append acknowledged after a median of 1.16\,s. With a 500\,ms Raft heartbeat timeout, most of this time is
+failure detection and election.
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{lrrrr}
+\toprule
+Measure & Mean & Median & p95 & Max \\
+\midrule
+Kill $\rightarrow$ new leader ready & 1{,}040\,ms & 1{,}030\,ms & 1{,}321\,ms & 1{,}732\,ms \\
+Kill $\rightarrow$ next acknowledged append & 1{,}277\,ms & 1{,}156\,ms & 1{,}768\,ms & 1{,}960\,ms \\
+\bottomrule
+\end{tabular}
+\caption{Leader failover over 30 kills.}
+\label{tab:failover}
+\end{table}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.78\textwidth]{failover.png}
+\caption{Distribution of failover times over 30 leader kills.}
+\label{fig:failover}
+\end{figure}
+
+\subsection{Reconciling unfinished appends}
+
+Clients left $N$ appends unfinished and disappeared, either after reserving (nothing written) or after
+writing the record to all replicas (never committed); the leader was then killed and the new leader, with
+\texttt{-{}-sweep-on-election}, resolved all of them (Figure~\ref{fig:recovery}). Resolution took 250--490\,ms
+after the new leader was ready, including the reconciler's 250\,ms polling interval, and grew slowly with
+$N$ (16 ranges are resolved in parallel). Every reserved-only append was aborted and padded, every written
+one was rolled forward, and verification passed in all twelve runs.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.78\textwidth]{recovery.png}
+\caption{Time for a new leader to resolve $N$ unfinished appends.}
+\label{fig:recovery}
+\end{figure}
+
+\subsection{Re-replication}
+
+After 8, 32 and 64\,MB of appends (1\,MB chunks), the chunk server holding the most replicas was killed for
+good. The leader declared it dead after 3.4--3.9\,s (4\,s heartbeat timeout) and restored three replicas of
+all 7, 21 and 41 affected chunks after 5.1, 9.5 and 14.5\,s respectively (Figure~\ref{fig:rerepl}), copying
+at most four chunks at a time; verification passed each time.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.72\textwidth]{rereplicate.png}
+\caption{Detection and re-replication time after a chunk server dies.}
+\label{fig:rerepl}
+\end{figure}
+
+\subsection{Throughput and latency}
+
+Table~\ref{tab:tput} and Figure~\ref{fig:tput} show acknowledged appends per second for 1\,KiB records
+(10\,s per point, 64\,MB chunks). With \texttt{fsync} durability one client completes 291 appends per
+second (median latency 3.4\,ms) and 32 clients reach 4{,}169 per second. With \texttt{full} durability the
+cluster is limited to 13--48 appends per second, because every append triggers about two dozen
+\texttt{F\_FULLFSYNC} calls on one shared drive. Switching deduplication off did not make appends faster
+(the variation between runs is around 15\%), so the request table itself has no measurable cost; the cost
+of the design is the two Raft round trips, which both modes pay.
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{lrrrrrr}
+\toprule
+Durability & 1 client & 2 & 4 & 8 & 16 & 32 \\
+\midrule
+\texttt{full}  & 13  & 13  & 20    & 29    & 39    & 48 \\
+\texttt{fsync} & 291 & 682 & 1{,}298 & 1{,}988 & 3{,}164 & 4{,}169 \\
+\texttt{none}  & 302 & 781 & 1{,}678 & 3{,}105 & 4{,}402 & 6{,}099 \\
+\texttt{fsync}, dedup off & 289 & 673 & 1{,}243 & 1{,}802 & 2{,}307 & 3{,}475 \\
+\bottomrule
+\end{tabular}
+\caption{Acknowledged appends per second (1\,KiB records).}
+\label{tab:tput}
+\end{table}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.78\textwidth]{throughput.png}
+\caption{Throughput by durability mode (logarithmic scale).}
+\label{fig:tput}
+\end{figure}
+
+Figure~\ref{fig:phases} splits the mean append time into its three phases. With up to 8 clients the two
+Raft phases take about 0.5--1\,ms each and the replicated write about 2\,ms; under heavier load the Raft
+phases grow because the leader batches more commands per log write. With 8 clients and \texttt{fsync},
+payload throughput grows with record size from 0.2\,MB/s for 128-byte records to 88\,MB/s for 64\,KiB
+records at a nearly constant 1{,}400--1{,}700 appends per second.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.78\textwidth]{phases.png}
+\caption{Mean time per append phase with \texttt{fsync} durability.}
+\label{fig:phases}
+\end{figure}
+
+\subsection{Containerised deployment}
+
+Finally, the same binary was deployed with Docker Compose (Docker~29 in a Linux virtual machine on the same
+laptop): every master and chunk server in its own container with its own volume and network address, with
+\texttt{full} durability (on Linux, \texttt{fsync}). While eight clients appended for 60\,s,
+\texttt{deploy/docker-faults.sh} killed the leader container with \texttt{SIGKILL}, armed crash point M4 on
+the new leader (which crashed right after committing; 9 retries were then answered from the request table),
+disconnected the next leader from the Docker network for 5\,s, paused a chunk-server container for 5\,s and
+killed another. The run acknowledged 45{,}089 appends (751 per second); after healing, the verifier read all
+33 replicas of the 11 chunks and found every invariant intact: no duplicates, 12 aborted ranges padded, every
+chunk back at three replicas. Running in a container also exposed one harness bug: a process that is
+process~1 of its container cannot kill itself with \texttt{SIGKILL}, so the crash point now falls back to an
+equally abrupt \texttt{exit}, and the containers run with a minimal init process.
+
+\section{Discussion}
+
+\textbf{What the request table buys.} The baseline shows where deduplication is essential: whenever the
+record was committed or fully written but the client did not learn about it (M4, C2, C3). For failures
+in the middle of a write (P1, P2, S1), the abort-and-pad path already removes the first copy before the
+retry writes a new one, so fencing alone prevents duplicates there.
+
+\textbf{Cost.} Putting the master on the append path costs two Raft commits per append. Because Raft
+batches concurrent commands, the prepare and commit phases together take about
+1.9\,ms of a 3.8\,ms append with 8 clients. The dominant cost on this machine
+is disk flushing: with \texttt{F\_FULLFSYNC} all eight servers serialise on one drive cache, which caps
+throughput at a few dozen appends per second; with \texttt{fsync} it is
+4{,}169 per second.
+
+\textbf{Differences from the proposal.} The protocol, acknowledgement rule, recovery and evaluation
+follow the scope document. Five details changed during implementation. (1) A client that loses a commit
+reply restarts at the prepare step, so the retry is answered from the request table rather than by
+repeating the commit. (2) Late writes are fenced by the padding record itself (a chunk server rejects any
+write to a padded range) rather than by rejecting writes that carry an old chunk version; the chunk version
+is incremented only when a chunk's replica set changes. Both give the guarantee the proposal describes, that
+an aborted attempt can never reappear. (3) A new leader grants leases immediately, because correctness does
+not rely on lease exclusivity. (4) Network faults are injected by blocking a master's Raft connections and,
+in the Docker deployment, by disconnecting containers, and message delays by pausing processes, instead of with gRPC interceptors. (5) Primary leases are kept
+in the leader's memory, as in GFS, rather than in the replicated state; a new leader re-grants them, which
+is safe for the reason given in Section~3.5. Plots are drawn with matplotlib alone; pandas was not needed.
+
+\textbf{Limitations.} A single leader handles all metadata requests, as in GFS. Raft membership is fixed
+at three. If two masters are down the system stops accepting appends (it never answers incorrectly); if
+all three replicas of a chunk are down that chunk is unavailable until one returns. Files can be created,
+appended to and read, but not deleted or overwritten, and there is no authentication. All measurements
+are from one machine, where network latency is far lower and disk flushes more expensive than in a real
+cluster.
+
+\section{Conclusion}
+
+Assigning a request ID before transmission, persisting each request's completion status in
+Raft-replicated metadata, and acknowledging an append only when it is durable on every replica and
+committed on a majority of masters turns GFS's at-least-once record append into exactly-once append that
+survives master failover. Reserving offsets in the metadata before writing makes retries idempotent and
+lets recovery resolve every unfinished operation deterministically: roll forward when the data is
+complete, otherwise abort and fence the range with padding. Over 1{,}200 crash trials and
+random-fault runs, the verifier found no duplicate and no lost acknowledged record, while the same
+crashes without deduplication produced duplicates.
+
+\begin{thebibliography}{9}
+\bibitem{gfs} S.~Ghemawat, H.~Gobioff and S.-T.~Leung. The Google File System. \emph{SOSP}, 2003.
+\bibitem{raft} D.~Ongaro and J.~Ousterhout. In Search of an Understandable Consensus Algorithm. \emph{USENIX ATC}, 2014.
+\bibitem{rifl} C.~Lee, S.~J.~Park, A.~Kejriwal, S.~Matsushita and J.~Ousterhout. Implementing Linearizability at Large Scale and Low Latency. \emph{SOSP}, 2015.
+\bibitem{hraft} HashiCorp. hashicorp/raft: Golang implementation of the Raft consensus protocol. \url{https://github.com/hashicorp/raft}.
+\bibitem{jepsen} K.~Kingsbury. Jepsen: distributed systems safety research. \url{https://jepsen.io}.
+\end{thebibliography}
+
+\appendix
+\section{Reproducing the results}
+
+From the \texttt{gfs/} directory (Go 1.26 or later):
+\begin{verbatim}
+make build && make test        # unit, cluster and real-process M4 tests (~30 s)
+bin/gfs lab demo             # master crash during an append; retry deduplicated
+bin/gfs lab demo --no-dedup  # without deduplication: duplicate, verifier fails
+make experiments             # every experiment in this report (about 1.5 hours)
+.venv/bin/python scripts/plot.py results
+\end{verbatim}
+\texttt{RUNNING.md} in the repository lists every command with its expected output.
+
+\end{document}

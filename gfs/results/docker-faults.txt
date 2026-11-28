@@ -1,0 +1,68 @@
+02:04:32 >>> fresh cluster: 3 masters (Raft) + 5 chunk servers, each in its own container
+ Volume deploy_clientlogs Creating 
+ Volume deploy_clientlogs Creating 
+ Volume deploy_clientlogs Created 
+ Volume deploy_clientlogs Created 
+MASTER  ADDR     STATE           TERM  APPLIED  STATE-HASH    PENDING
+m1      m1:7000  Leader (ready)  2     8        e6650d57ab84  0
+m2      m2:7000  Follower        2     8        e6650d57ab84  0
+m3      m3:7000  Follower        2     8        e6650d57ab84  0
+
+files 0, chunks 0, under-replicated 0
+
+CHUNKSERVER  ADDR      ALIVE  LAST-HEARTBEAT
+cs1          cs1:7200  true   211ms
+cs2          cs2:7200  true   254ms
+cs3          cs3:7200  true   305ms
+cs4          cs4:7200  true   351ms
+cs5          cs5:7200  true   164ms
+
+leader counters: elections_won=1
+02:04:39 >>> workload: 8 clients appending for 60 s
+02:04:48 >>> fault 1: SIGKILL master leader m1
+ Container deploy-m1-1 Killing 
+ Container deploy-m1-1 Killed 
+ Container deploy-m1-1 Starting 
+ Container deploy-m1-1 Started 
+02:04:57 >>> fault 2: arm crash point M4 on leader m2 (dies right after its next COMMIT, before replying)
+M4 on m2:7000: OK
+02:04:57 >>>   M4 fired: m2 crashed after committing
+ Container deploy-m2-1 Starting 
+ Container deploy-m2-1 Started 
+02:05:06 >>> fault 3: disconnect leader m1 from the network for 5 s
+02:05:15 >>> fault 4: pause chunk server cs2 for 5 s
+ Container deploy-cs2-1 Paused 
+ Container deploy-cs2-1 Unpaused 
+02:05:24 >>> fault 5: SIGKILL chunk server cs4, restart after 3 s
+ Container deploy-cs4-1 Killing 
+ Container deploy-cs4-1 Killed 
+ Container deploy-cs4-1 Starting 
+ Container deploy-cs4-1 Started 
+02:05:27 >>> waiting for the workload to finish
+workload: 45089 acked (0 resumed, 9 dedup), 0 failed, 45108 attempts, 60.0s, 751 appends/s
+MASTER  ADDR     STATE           TERM  APPLIED  STATE-HASH    PENDING
+m1      m1:7000  Follower        5     90278    11080e327dbe  4
+m2      m2:7000  Follower        5     90278    11080e327dbe  4
+m3      m3:7000  Leader (ready)  5     90278    11080e327dbe  4
+
+files 4, chunks 11, under-replicated 0
+
+CHUNKSERVER  ADDR      ALIVE  LAST-HEARTBEAT
+cs1          cs1:7200  true   586ms
+cs2          cs2:7200  true   628ms
+cs3          cs3:7200  true   680ms
+cs4          cs4:7200  true   578ms
+cs5          cs5:7200  true   540ms
+
+leader counters: abort=8 commit=23198 dedup_hit=5 elections_won=1 padded=8 prepare=23250 rereplicated=4 roll_forward=5
+02:05:40 >>> verifying (waits for recovery and re-replication to finish)
+verification: PASS
+  metadata   index 90286, hash 942d2d4abcba70c2, 4 files, 11 chunks, 0 under-replicated
+  storage    33 replicas read, 45089 records, 12 padding ranges, 0 duplicate copies
+  clients    8 logs, 45096 intents, 45089 acknowledged (9 via dedup), unacked: 0 stored once, 7 not stored
+  I1 acknowledged requests stored exactly once  ok
+  I2 no request stored more than once           ok
+  I3 every record matches a client intent       ok
+  I4 replicas identical and well-formed         ok
+  I5 metadata replicas identical                ok
+  I6 no unfinished operations                   ok

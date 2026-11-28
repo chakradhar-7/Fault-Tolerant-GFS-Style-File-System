@@ -1,0 +1,8 @@
+tag          clients    size   appends  appends/s     MB/s      p50      p95      p99   prepare    write   commit
+fsync-nodedup       1    1024      2889        289     0.28     3.4ms     3.7ms     4.1ms      0.6ms     2.1ms     0.7ms
+fsync-nodedup       2    1024      6728        673     0.66     2.9ms     3.4ms     3.6ms      0.5ms     1.9ms     0.5ms
+fsync-nodedup       4    1024     12432       1243     1.21     3.2ms     3.7ms     4.0ms      0.7ms     1.8ms     0.7ms
+fsync-nodedup       8    1024     18023       1802     1.76     4.2ms     5.2ms     5.8ms      1.1ms     2.1ms     1.1ms
+fsync-nodedup      16    1024     23072       2307     2.25     5.9ms     7.9ms     9.6ms      1.7ms     2.5ms     1.8ms
+fsync-nodedup      32    1024     34752       3475     3.39     8.6ms    12.5ms    17.2ms      2.9ms     3.2ms     2.8ms
+results: /private/tmp/claude-501/-Users-chakradhar-Mtech-Sem3-Distributed-Systems-Project/c066fc11-b7f2-49f5-ad9e-bea7784c8b4a/scratchpad/exp3/bench-nodedup/bench.csv

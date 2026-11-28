@@ -1,0 +1,8 @@
+tag          clients    size   appends  appends/s     MB/s      p50      p95      p99   prepare    write   commit
+none               1    1024      3015        302     0.29     3.2ms     4.2ms     4.6ms      0.6ms     2.0ms     0.6ms
+none               2    1024      7812        781     0.76     2.5ms     2.9ms     3.1ms      0.4ms     1.7ms     0.4ms
+none               4    1024     16778       1678     1.64     2.3ms     2.7ms     2.9ms      0.4ms     1.5ms     0.4ms
+none               8    1024     31054       3105     3.03     2.5ms     3.1ms     3.4ms      0.5ms     1.5ms     0.5ms
+none              16    1024     44020       4402     4.30     3.5ms     4.7ms     5.6ms      1.0ms     1.6ms     1.0ms
+none              32    1024     60988       6099     5.96     5.0ms     7.1ms     8.6ms      1.6ms     1.8ms     1.7ms
+results: /private/tmp/claude-501/-Users-chakradhar-Mtech-Sem3-Distributed-Systems-Project/c066fc11-b7f2-49f5-ad9e-bea7784c8b4a/scratchpad/exp3/bench-none/bench.csv

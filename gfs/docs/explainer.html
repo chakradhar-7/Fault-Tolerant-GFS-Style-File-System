@@ -1,0 +1,2110 @@
+<title>GFS Reliable Append</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap">
+<style>
+/* Layout: lab notebook. One reading column (~68ch) with figures that break out wider;
+   a contents rail sits to the left on wide screens. */
+:root {
+  --bg: #f5f7f6;
+  --surface: #ffffff;
+  --ink: #15201e;
+  --muted: #56625f;
+  --line: #d6dddb;
+  --line-strong: #a9b5b2;
+  --accent: #0e6a87;
+  --accent-soft: #e1eff3;
+  --ok: #1d7a3e;
+  --ok-soft: #e3f2e7;
+  --warn: #9a5b00;
+  --warn-soft: #f8eedd;
+  --bad: #b8332a;
+  --bad-soft: #f8e4e1;
+  --code-bg: #eef2f1;
+  --s1: #2a78d6;
+  --s2: #eb6834;
+  --s3: #1baf7a;
+  --hl-kw: #8a3a8f;
+  --hl-str: #2f7433;
+  --hl-com: #6c7976;
+  --hl-fn: #0e6a87;
+  --hl-num: #9a5b00;
+  --hl-type: #2b5a9c;
+  --display: "IBM Plex Sans Condensed", "Arial Narrow", system-ui, sans-serif;
+  --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #101615; --surface: #171f1e; --ink: #e4ebe9; --muted: #9aa8a5; --line: #2a3533;
+    --line-strong: #4b5a57; --accent: #55b6d4; --accent-soft: #15313a; --ok: #56c785;
+    --ok-soft: #173326; --warn: #e3a648; --warn-soft: #3a2c14; --bad: #f2776c; --bad-soft: #3d1d1a;
+    --code-bg: #1d2725; color-scheme: dark;
+    --hl-kw: #d7a1e3; --hl-str: #93d39a; --hl-com: #8a9895; --hl-fn: #6cc3dd; --hl-num: #e6b35c; --hl-type: #8fb5f0;
+    --s1: #3987e5; --s2: #d95926; --s3: #199e70;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #101615; --surface: #171f1e; --ink: #e4ebe9; --muted: #9aa8a5; --line: #2a3533;
+  --line-strong: #4b5a57; --accent: #55b6d4; --accent-soft: #15313a; --ok: #56c785;
+  --ok-soft: #173326; --warn: #e3a648; --warn-soft: #3a2c14; --bad: #f2776c; --bad-soft: #3d1d1a;
+  --code-bg: #1d2725; color-scheme: dark;
+    --hl-kw: #d7a1e3; --hl-str: #93d39a; --hl-com: #8a9895; --hl-fn: #6cc3dd; --hl-num: #e6b35c; --hl-type: #8fb5f0;
+    --s1: #3987e5; --s2: #d95926; --s3: #199e70;
+}
+
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--ink); font-family: var(--body); font-size: 16px; line-height: 1.6;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 0 64px;
+}
+.wrap { max-width: 1120px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 48px; }
+@media (min-width: 1100px) { .wrap { grid-template-columns: 190px minmax(0, 1fr); } }
+nav.toc { display: none; }
+@media (min-width: 1100px) {
+  nav.toc { display: block; position: sticky; top: calc(env(safe-area-inset-top, 0px) + 24px); align-self: start;
+    margin-top: 40px; font-size: 13.5px; }
+  nav.toc ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+  nav.toc a { color: var(--muted); text-decoration: none; }
+  nav.toc a:hover, nav.toc a:focus-visible { color: var(--accent); }
+  nav.toc .toc-title { font-family: var(--display); font-weight: 600; text-transform: uppercase; letter-spacing: .08em;
+    font-size: 12px; color: var(--muted); margin-bottom: 10px; }
+}
+main { min-width: 0; }
+.col { max-width: 68ch; }
+header.top { padding-block: 40px 8px; border-bottom: 1px solid var(--line); margin-bottom: 8px; }
+.eyebrow { font-family: var(--display); font-weight: 600; text-transform: uppercase; letter-spacing: .1em;
+  font-size: 12.5px; color: var(--accent); }
+h1 { font-family: var(--display); font-weight: 600; font-size: clamp(34px, 6vw, 52px); line-height: 1.05;
+  margin: 8px 0 14px; text-wrap: balance; letter-spacing: -.01em; }
+h2 { font-family: var(--display); font-weight: 600; font-size: 30px; line-height: 1.15; margin: 0 0 12px; text-wrap: balance; }
+h3 { font-family: var(--display); font-weight: 600; font-size: 20px; margin: 28px 0 8px; }
+p { margin: 0 0 14px; }
+.lede { font-size: 18.5px; color: var(--ink); }
+.byline { color: var(--muted); font-size: 14px; }
+section { padding-block: 44px 8px; border-bottom: 1px solid var(--line); scroll-margin-top: 16px; }
+section:last-of-type { border-bottom: 0; }
+.sec-num { font-family: var(--mono); font-size: 13px; color: var(--muted); display: block; margin-bottom: 4px; }
+code, kbd { font-family: var(--mono); font-size: .88em; background: var(--code-bg); padding: 1px 5px; border-radius: 3px; }
+a { color: var(--accent); }
+strong { font-weight: 600; }
+
+.facts { display: flex; flex-wrap: wrap; gap: 10px 28px; margin: 18px 0 26px; padding: 0; list-style: none; }
+.facts li { display: grid; }
+.facts b { font-family: var(--display); font-weight: 600; font-size: 26px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.facts span { font-size: 13px; color: var(--muted); }
+
+figure { margin: 22px 0 26px; }
+.fig { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 16px; }
+.scroll { overflow-x: auto; }
+figcaption { font-size: 14px; color: var(--muted); margin-top: 10px; max-width: 75ch; }
+svg { display: block; width: 100%; height: auto; }
+svg text { font-family: var(--body); fill: var(--ink); }
+.d-box { fill: var(--surface); stroke: var(--line-strong); stroke-width: 1.2; }
+.d-group { fill: none; stroke: var(--line-strong); stroke-width: 1; stroke-dasharray: 0; }
+.d-lead { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.6; }
+.d-okbox { fill: var(--ok-soft); stroke: var(--ok); stroke-width: 1.4; }
+.d-badbox { fill: var(--bad-soft); stroke: var(--bad); stroke-width: 1.4; }
+.d-warnbox { fill: var(--warn-soft); stroke: var(--warn); stroke-width: 1.4; }
+.d-t { font-size: 14px; font-weight: 600; }
+.d-s { font-size: 12px; fill: var(--muted); }
+.d-m { font-family: var(--mono); font-size: 12px; }
+.d-line { stroke: var(--ink); stroke-width: 1.4; fill: none; }
+.d-life { stroke: var(--line-strong); stroke-width: 1; }
+.d-accent { stroke: var(--accent); }
+.d-acc-t { fill: var(--accent); }
+.d-ok-t { fill: var(--ok); }
+.d-bad-t { fill: var(--bad); }
+.d-bad { stroke: var(--bad); stroke-width: 2.4; }
+.mk-ink { fill: var(--ink); }
+.mk-acc { fill: var(--accent); }
+.mk-muted { fill: var(--line-strong); }
+
+.two { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+@media (min-width: 760px) { .two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+.panel-title { font-family: var(--display); font-weight: 600; font-size: 16px; margin: 0 0 6px; }
+
+/* Append stepper */
+.stepper { display: grid; gap: 14px; }
+.step-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.step-controls button, .chip, .copy {
+  font: 500 14px var(--body); color: var(--ink); background: var(--surface); border: 1px solid var(--line-strong);
+  border-radius: 4px; padding: 6px 12px; cursor: pointer;
+}
+.step-controls button:hover, .chip:hover, .copy:hover { border-color: var(--accent); }
+button:focus-visible, .chip:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.step-controls button[disabled] { opacity: .45; cursor: default; }
+.step-dots { display: flex; gap: 4px; }
+.step-dots button { padding: 4px 9px; font-family: var(--mono); font-size: 13px; }
+.step-dots button[aria-current="step"] { background: var(--accent); border-color: var(--accent); color: var(--surface); }
+.seq .msg { opacity: .22; transition: opacity .2s; }
+.seq .msg.done { opacity: 1; }
+.seq .msg.now .d-line { stroke: var(--accent); stroke-width: 2; marker-end: url(#seq-acc); }
+.seq .msg.now text { fill: var(--accent); }
+.seq .msg.now .d-box { stroke: var(--accent); fill: var(--accent-soft); }
+@media (prefers-reduced-motion: reduce) { .seq .msg { transition: none; } }
+.step-text { min-height: 3.2em; }
+.step-text h4 { font-family: var(--display); font-weight: 600; font-size: 18px; margin: 0 0 4px; }
+.state-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+@media (min-width: 680px) { .state-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.state { border: 1px solid var(--line); border-radius: 4px; padding: 10px 12px; background: var(--bg); min-width: 0; }
+.state .lbl { font-family: var(--display); font-weight: 600; font-size: 12.5px; text-transform: uppercase;
+  letter-spacing: .07em; color: var(--muted); display: block; margin-bottom: 4px; }
+.state .val { font-family: var(--mono); font-size: 13.5px; }
+.state.changed { border-color: var(--accent); background: var(--accent-soft); }
+.crash-hint { font-size: 14px; color: var(--muted); }
+.crash-hint button { font: inherit; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer;
+  text-decoration: underline; text-underline-offset: 2px; }
+
+.callout { border-left: 3px solid var(--accent); background: var(--accent-soft); padding: 12px 16px; margin: 18px 0;
+  border-radius: 0 4px 4px 0; }
+.callout p:last-child { margin-bottom: 0; }
+
+/* Record header */
+.bytes { display: grid; grid-template-columns: 4fr 1fr 3fr 4fr 4fr 4fr 16fr 8fr 4fr; min-width: 640px;
+  border: 1px solid var(--line-strong); border-radius: 4px; overflow: hidden; font-size: 12px; }
+.bytes div { padding: 8px 4px; border-right: 1px solid var(--line); text-align: center; background: var(--surface); }
+.bytes div:last-child { border-right: 0; }
+.bytes b { display: block; font-weight: 600; font-size: 12.5px; }
+.bytes span { color: var(--muted); font-family: var(--mono); }
+.bytes .id { background: var(--accent-soft); }
+
+/* Crash explorer */
+.groups { display: grid; gap: 10px; margin-bottom: 16px; }
+.group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.group > span { font-size: 13px; color: var(--muted); min-width: 118px; }
+.chip { font-family: var(--mono); padding: 5px 11px; }
+.chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--surface); }
+.crash-card { display: grid; gap: 12px; }
+.crash-card h4 { font-family: var(--display); font-weight: 600; font-size: 20px; margin: 0; }
+.pills { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+@media (min-width: 680px) { .pills { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.pill { border-radius: 4px; padding: 8px 10px; border: 1px solid var(--line); min-width: 0; }
+.pill .lbl { font-family: var(--display); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); display: block; }
+.pill .val { font-family: var(--mono); font-size: 13px; }
+.pill.none { background: var(--bg); }
+.pill.mid { background: var(--warn-soft); border-color: var(--warn); }
+.pill.done { background: var(--ok-soft); border-color: var(--ok); }
+.outcome { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; color: var(--ok); }
+.outcome::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--ok); }
+.result-line { font-size: 14px; color: var(--muted); }
+
+/* Tables */
+.tbl { overflow-x: auto; margin: 16px 0 22px; }
+table { border-collapse: collapse; width: 100%; font-size: 14.5px; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-family: var(--display); font-weight: 600; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+td code { white-space: nowrap; }
+
+/* Commands */
+.cmds { display: grid; gap: 14px; }
+.cmd { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 14px 16px; min-width: 0; }
+.cmd h4 { font-family: var(--display); font-weight: 600; font-size: 17px; margin: 0 0 4px; }
+.cmd p { font-size: 14.5px; color: var(--muted); margin: 0 0 10px; }
+.cmd .bar { display: flex; gap: 8px; align-items: flex-start; }
+.cmd pre { flex: 1; min-width: 0; margin: 0; background: var(--code-bg); border-radius: 4px; padding: 10px 12px;
+  overflow-x: auto; font-family: var(--mono); font-size: 13px; line-height: 1.55; }
+.copy { font-size: 13px; padding: 5px 10px; flex: none; }
+
+.pending { border: 1px dashed var(--line-strong); border-radius: 6px; padding: 16px; color: var(--muted); }
+
+/* Results charts */
+.c-grid { stroke: var(--line); stroke-width: 1; }
+.c-axis { stroke: var(--line-strong); stroke-width: 1; }
+.c-tick { font-size: 12px; fill: var(--muted); font-variant-numeric: tabular-nums; }
+.c-val { font-size: 12.5px; fill: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.c-cat { font-size: 13px; fill: var(--ink); font-family: var(--mono); }
+.c-end { font-size: 12px; fill: var(--muted); font-variant-numeric: tabular-nums; }
+.c-bar { fill: var(--s1); }
+.c-bar:hover { opacity: .85; }
+.c-line { fill: none; stroke-width: 2; stroke-linejoin: round; }
+.c-line.s1 { stroke: var(--s1); } .c-line.s2 { stroke: var(--s2); } .c-line.s3 { stroke: var(--s3); }
+.c-dots circle { stroke: var(--surface); stroke-width: 2; }
+.c-dots.s1 circle { fill: var(--s1); } .c-dots.s2 circle { fill: var(--s2); } .c-dots.s3 circle { fill: var(--s3); }
+.c-dots circle:hover { r: 6; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--muted); margin: 2px 0 8px; }
+.legend i { display: inline-block; width: 12px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
+
+/* Code walkthrough */
+.path { list-style: none; margin: 8px 0 8px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 4px; align-items: center; }
+.path li { display: flex; align-items: center; gap: 4px; }
+.path li + li::before { content: "→"; color: var(--muted); margin-right: 2px; }
+.path a { font-family: var(--mono); font-size: 13px; text-decoration: none; border: 1px solid var(--line-strong);
+  border-radius: 4px; padding: 3px 8px; color: var(--ink); background: var(--surface); }
+.path a:hover { border-color: var(--accent); color: var(--accent); }
+.piece { border-top: 1px solid var(--line); margin-top: 26px; padding-top: 6px; scroll-margin-top: 16px; }
+.piece h3 { display: flex; align-items: baseline; gap: 10px; margin-top: 16px; text-wrap: balance; }
+.pn { font-family: var(--mono); font-size: 13px; font-weight: 500; color: var(--surface); background: var(--accent);
+  border-radius: 3px; padding: 1px 7px; flex: none; position: relative; top: -2px; }
+.piece > p { max-width: 68ch; }
+.where { font-family: var(--mono); font-size: 13px; color: var(--muted); margin-bottom: 8px; }
+.where code { background: none; padding: 0; color: var(--accent); }
+.code { overflow-x: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--code-bg); margin: 12px 0; }
+.code pre { margin: 0; padding: 14px 16px; font-family: var(--mono); font-size: 13px; line-height: 1.6; tab-size: 4; }
+.code pre code { background: none; padding: 0; font-size: inherit; color: var(--ink); white-space: pre; display: block; }
+.notes { max-width: 72ch; padding-left: 1.4em; display: grid; gap: 6px; font-size: 15px; }
+.notes li::marker { font-family: var(--mono); color: var(--accent); }
+.hljs-keyword, .hljs-built_in { color: var(--hl-kw); }
+.hljs-string { color: var(--hl-str); }
+.hljs-comment { color: var(--hl-com); font-style: italic; }
+.hljs-title, .hljs-title.function_ { color: var(--hl-fn); }
+.hljs-number, .hljs-literal { color: var(--hl-num); }
+.hljs-type { color: var(--hl-type); }
+
+/* Viva */
+.pitch ol { margin: 0; padding-left: 1.4em; display: grid; gap: 8px; }
+.pitch li::marker { font-family: var(--mono); color: var(--accent); }
+.qa { display: grid; gap: 8px; }
+.qa details { background: var(--surface); border: 1px solid var(--line); border-radius: 4px; }
+.qa summary { cursor: pointer; padding: 11px 14px; font-weight: 600; list-style: none; display: flex; gap: 10px; }
+.qa summary::-webkit-details-marker { display: none; }
+.qa summary::before { content: "+"; font-family: var(--mono); color: var(--accent); width: 1ch; flex: none; }
+.qa details[open] summary::before { content: "−"; }
+.qa summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.qa details p { margin: 0; padding: 0 14px 14px calc(14px + 1ch + 10px); }
+footer { margin-top: 36px; font-size: 13.5px; color: var(--muted); }
+</style>
+
+<div class="wrap">
+<nav class="toc" aria-label="Contents">
+  <div class="toc-title">Contents</div>
+  <ol>
+    <li><a href="#pitch">In one minute</a></li>
+    <li><a href="#problem">The problem</a></li>
+    <li><a href="#parts">The parts</a></li>
+    <li><a href="#append">One append, step by step</a></li>
+    <li><a href="#storage">What is stored where</a></li>
+    <li><a href="#crashes">Crash points</a></li>
+    <li><a href="#recovery">Recovery</a></li>
+    <li><a href="#verify">How it is checked</a></li>
+    <li><a href="#run">Run it yourself</a></li>
+    <li><a href="#code">The code</a></li>
+    <li><a href="#results">Results</a></li>
+    <li><a href="#viva">Viva questions</a></li>
+  </ol>
+</nav>
+
+<main>
+<header class="top">
+  <div class="eyebrow">Distributed Systems course project</div>
+  <h1>GFS with reliable append and metadata recovery</h1>
+  <p class="lede col">A file system in the style of Google's GFS where many clients append records to shared files.
+    Every append carries a request ID that the client writes down before sending. The masters keep the outcome of
+    every request ID in metadata replicated with Raft. So when a master crashes in the middle of an append and the
+    client retries, the new master recognises the request and returns the original result instead of writing the
+    record a second time.</p>
+  <p class="byline">Kotha Chakradhar (2025201053) · Kagana Karthikeya (2025201071)</p>
+  <ul class="facts">
+    <li><b>3</b><span>master replicas (Raft)</span></li>
+    <li><b>5</b><span>chunk servers, 3 copies per chunk</span></li>
+    <li><b>12</b><span>named crash points</span></li>
+    <li><b>6</b><span>invariants checked after every test</span></li>
+  </ul>
+</header>
+
+<section id="pitch">
+  <span class="sec-num">For the viva</span>
+  <h2>The whole project in one minute</h2>
+  <div class="col pitch">
+    <p>Say this first. Every sentence is explained further down the page.</p>
+    <ol>
+      <li><strong>What we built.</strong> A GFS-style file system: clients append records to shared files, three
+        master replicas hold the metadata, five chunk servers hold the data, and every chunk has three copies.</li>
+      <li><strong>The problem.</strong> In GFS, if the reply to an append is lost, the client retries and the
+        record can be stored twice. And GFS has a single master.</li>
+      <li><strong>The idea.</strong> Each append gets a request ID, client ID plus sequence number, which the
+        client writes to its own disk before sending. The masters record the status of every request ID
+        (pending, committed, aborted) in metadata replicated with Raft.</li>
+      <li><strong>The protocol.</strong> Three steps: <em>prepare</em> (the leader looks up the ID and reserves an
+        offset through Raft), <em>write</em> (the record goes to the primary and its two secondaries), and
+        <em>commit</em> (the leader marks the ID committed through Raft).</li>
+      <li><strong>The acknowledgement rule.</strong> We acknowledge only when the record is on disk on all three
+        replicas and the commit is in the Raft log of a majority of masters.</li>
+      <li><strong>The key scenario.</strong> If the leader crashes after committing but before replying, the
+        client retries with the same ID. The new leader's request table already says committed and returns the
+        original offset, so nothing is written twice.</li>
+      <li><strong>Recovery.</strong> For crashes in the middle, the leader asks the replicas. If all of them have
+        the record, it rolls the append forward. Otherwise it aborts it and overwrites the range with padding,
+        which also blocks any late write.</li>
+      <li><strong>The evidence.</strong> We crash masters, chunk servers and clients at twelve named points, 100
+        times each, and inject random faults for minutes at a time. A verifier compares the raw bytes on every
+        replica with the clients' logs: no duplicates and no lost acknowledged records. With deduplication
+        switched off, the same crashes do create duplicates.</li>
+    </ol>
+  </div>
+</section>
+
+<section id="problem">
+  <span class="sec-num">1</span>
+  <h2>The problem: a retry that looks like a new append</h2>
+  <div class="col">
+    <p>In GFS, a client asks to append a record and the system picks the offset. If the client never hears back,
+      it cannot know whether the append happened, so it tries again. Original GFS accepts the consequence: a
+      record may be stored twice, and applications filter duplicates themselves. Its master also lives on one
+      machine.</p>
+    <p>This project removes both weaknesses. The diagram shows the exact moment it matters: the master stores and
+      commits the record, then crashes before it can reply.</p>
+  </div>
+  <figure>
+    <div class="two">
+      <div class="fig">
+        <p class="panel-title">Without request IDs</p>
+        <svg viewBox="0 0 420 300" role="img" aria-label="Without request IDs, the retry after a master crash stores the record a second time.">
+          <defs>
+            <marker id="pa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="mk-ink"/></marker>
+          </defs>
+          <text x="60" y="22" text-anchor="middle" class="d-t">Client</text>
+          <text x="215" y="22" text-anchor="middle" class="d-t">Master m1</text>
+          <text x="360" y="22" text-anchor="middle" class="d-t">New master m2</text>
+          <line x1="60" y1="32" x2="60" y2="250" class="d-life"/>
+          <line x1="215" y1="32" x2="215" y2="140" class="d-life"/>
+          <line x1="360" y1="32" x2="360" y2="250" class="d-life"/>
+          <line x1="62" y1="62" x2="213" y2="62" class="d-line" marker-end="url(#pa)"/>
+          <text x="137" y="55" text-anchor="middle" class="d-s">append "x"</text>
+          <rect x="160" y="76" width="110" height="34" rx="3" class="d-box"/>
+          <text x="215" y="91" text-anchor="middle" class="d-m">store @100</text>
+          <text x="215" y="105" text-anchor="middle" class="d-m">commit</text>
+          <path d="M205,130 l20,20 M225,130 l-20,20" class="d-bad"/>
+          <text x="235" y="146" class="d-s d-bad-t">crash, no reply</text>
+          <line x1="62" y1="176" x2="358" y2="176" class="d-line" marker-end="url(#pa)"/>
+          <text x="210" y="169" text-anchor="middle" class="d-s">append "x" again (looks new)</text>
+          <rect x="296" y="188" width="118" height="22" rx="3" class="d-box"/>
+          <text x="355" y="203" text-anchor="middle" class="d-m">store @164</text>
+          <line x1="358" y1="228" x2="62" y2="228" class="d-line" marker-end="url(#pa)"/>
+          <text x="210" y="221" text-anchor="middle" class="d-s">OK @164</text>
+          <rect x="40" y="262" width="340" height="28" rx="3" class="d-badbox"/>
+          <text x="210" y="281" text-anchor="middle" class="d-t d-bad-t">"x" is stored twice: @100 and @164</text>
+        </svg>
+      </div>
+      <div class="fig">
+        <p class="panel-title">With request IDs (this project)</p>
+        <svg viewBox="0 0 420 300" role="img" aria-label="With request IDs, the new master finds the request already committed and returns the original offset; the record is stored once.">
+          <defs>
+            <marker id="pb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="mk-ink"/></marker>
+          </defs>
+          <text x="60" y="22" text-anchor="middle" class="d-t">Client</text>
+          <text x="215" y="22" text-anchor="middle" class="d-t">Master m1</text>
+          <text x="360" y="22" text-anchor="middle" class="d-t">New master m2</text>
+          <line x1="60" y1="32" x2="60" y2="250" class="d-life"/>
+          <line x1="215" y1="32" x2="215" y2="140" class="d-life"/>
+          <line x1="360" y1="32" x2="360" y2="250" class="d-life"/>
+          <rect x="8" y="36" width="104" height="20" rx="3" class="d-lead"/>
+          <text x="60" y="50" text-anchor="middle" class="d-m d-acc-t">log id 7</text>
+          <line x1="62" y1="72" x2="213" y2="72" class="d-line" marker-end="url(#pb)"/>
+          <text x="137" y="66" text-anchor="middle" class="d-s">append id 7</text>
+          <rect x="150" y="80" width="130" height="34" rx="3" class="d-box"/>
+          <text x="215" y="95" text-anchor="middle" class="d-m">store @100</text>
+          <text x="215" y="109" text-anchor="middle" class="d-m">id 7 COMMITTED</text>
+          <path d="M205,130 l20,20 M225,130 l-20,20" class="d-bad"/>
+          <text x="235" y="146" class="d-s d-bad-t">crash, no reply</text>
+          <line x1="62" y1="176" x2="358" y2="176" class="d-line" marker-end="url(#pb)"/>
+          <text x="210" y="169" text-anchor="middle" class="d-s">retry id 7 (same ID)</text>
+          <rect x="268" y="188" width="146" height="22" rx="3" class="d-lead"/>
+          <text x="341" y="203" text-anchor="middle" class="d-m d-acc-t">id 7 is COMMITTED</text>
+          <line x1="358" y1="228" x2="62" y2="228" class="d-line" marker-end="url(#pb)"/>
+          <text x="210" y="221" text-anchor="middle" class="d-s">OK @100, nothing written again</text>
+          <rect x="40" y="262" width="340" height="28" rx="3" class="d-okbox"/>
+          <text x="210" y="281" text-anchor="middle" class="d-t d-ok-t">"x" is stored once, at @100</text>
+        </svg>
+      </div>
+    </div>
+    <figcaption>The request table survives the crash because it is part of the metadata replicated by Raft: m2
+      already has every committed entry m1 had.</figcaption>
+  </figure>
+</section>
+
+<section id="parts">
+  <span class="sec-num">2</span>
+  <h2>The parts and how they talk</h2>
+  <figure>
+    <div class="fig scroll">
+      <svg viewBox="0 0 960 380" role="img" aria-label="A client talks to the leader master for prepare and commit and to the primary chunk server for writes; the primary forwards to two secondaries; the leader replicates its log to two follower masters; chunk servers heartbeat to the leader." style="min-width:640px">
+        <defs>
+          <marker id="aa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="mk-ink"/></marker>
+          <marker id="am" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="mk-muted"/></marker>
+        </defs>
+        <!-- metadata service -->
+        <rect x="300" y="18" width="648" height="140" rx="6" class="d-group"/>
+        <text x="316" y="40" class="d-s">METADATA SERVICE · 3 replicas kept identical by Raft</text>
+        <rect x="320" y="60" width="170" height="72" rx="4" class="d-lead"/>
+        <text x="405" y="88" text-anchor="middle" class="d-t">m1 · leader</text>
+        <text x="405" y="108" text-anchor="middle" class="d-s">answers all requests</text>
+        <rect x="550" y="60" width="170" height="72" rx="4" class="d-box"/>
+        <text x="635" y="88" text-anchor="middle" class="d-t">m2 · follower</text>
+        <text x="635" y="108" text-anchor="middle" class="d-s">copy of the log</text>
+        <rect x="760" y="60" width="170" height="72" rx="4" class="d-box"/>
+        <text x="845" y="88" text-anchor="middle" class="d-t">m3 · follower</text>
+        <text x="845" y="108" text-anchor="middle" class="d-s">copy of the log</text>
+        <line x1="490" y1="96" x2="548" y2="96" class="d-line" marker-end="url(#aa)"/>
+        <text x="519" y="88" text-anchor="middle" class="d-s">log</text>
+        <path d="M405,60 C405,46 845,46 845,58" class="d-line" marker-end="url(#aa)"/>
+        <text x="625" y="44" text-anchor="middle" class="d-s">log entries</text>
+        <!-- client -->
+        <rect x="20" y="150" width="190" height="96" rx="4" class="d-box"/>
+        <text x="115" y="180" text-anchor="middle" class="d-t">Client</text>
+        <text x="115" y="200" text-anchor="middle" class="d-s">assigns request IDs</text>
+        <text x="115" y="218" text-anchor="middle" class="d-s">keeps a durable log</text>
+        <line x1="210" y1="170" x2="318" y2="112" class="d-line" marker-end="url(#aa)"/>
+        <text x="240" y="128" class="d-s">prepare, commit</text>
+        <line x1="210" y1="228" x2="318" y2="282" class="d-line" marker-end="url(#aa)"/>
+        <text x="236" y="276" class="d-s">write</text>
+        <!-- chunk servers -->
+        <rect x="320" y="250" width="112" height="62" rx="4" class="d-lead"/>
+        <text x="376" y="276" text-anchor="middle" class="d-t">cs1</text>
+        <text x="376" y="295" text-anchor="middle" class="d-s">primary</text>
+        <rect x="452" y="250" width="112" height="62" rx="4" class="d-box"/>
+        <text x="508" y="276" text-anchor="middle" class="d-t">cs2</text>
+        <text x="508" y="295" text-anchor="middle" class="d-s">secondary</text>
+        <rect x="584" y="250" width="112" height="62" rx="4" class="d-box"/>
+        <text x="640" y="276" text-anchor="middle" class="d-t">cs3</text>
+        <text x="640" y="295" text-anchor="middle" class="d-s">secondary</text>
+        <rect x="716" y="250" width="112" height="62" rx="4" class="d-box"/>
+        <text x="772" y="276" text-anchor="middle" class="d-t">cs4</text>
+        <text x="772" y="295" text-anchor="middle" class="d-s">other chunks</text>
+        <rect x="836" y="250" width="112" height="62" rx="4" class="d-box"/>
+        <text x="892" y="276" text-anchor="middle" class="d-t">cs5</text>
+        <text x="892" y="295" text-anchor="middle" class="d-s">other chunks</text>
+        <path d="M376,312 C376,344 508,344 508,316" class="d-line" marker-end="url(#aa)"/>
+        <path d="M376,312 C376,366 640,366 640,316" class="d-line" marker-end="url(#aa)"/>
+        <text x="520" y="372" text-anchor="middle" class="d-s">forward the same record</text>
+        <line x1="832" y1="248" x2="832" y2="160" class="d-life" marker-end="url(#am)"/>
+        <text x="840" y="214" class="d-s">heartbeat every 1 s</text>
+      </svg>
+    </div>
+    <figcaption>Data never passes through the masters. They decide where a record goes and record its outcome; the
+      bytes travel from the client to the primary chunk server and on to the two secondaries.</figcaption>
+  </figure>
+  <div class="tbl">
+    <table>
+      <thead><tr><th>Part</th><th>What it does</th><th>What it keeps on disk</th></tr></thead>
+      <tbody>
+        <tr><td><strong>Client</strong></td><td>Assigns each append a request ID <code>(client ID, sequence number)</code>, runs the append protocol, retries with the same ID.</td><td>A request log, one fsync'd line per event: <code>intent</code> before sending, <code>acked</code> after the acknowledgement.</td></tr>
+        <tr><td><strong>Master leader</strong></td><td>Decides where every record goes, records the status of every request ID, grants primary leases, runs recovery.</td><td>The Raft log (every metadata change, fsync'd) and snapshots.</td></tr>
+        <tr><td><strong>Master followers</strong></td><td>Hold an identical copy of the metadata; one becomes leader if the leader dies.</td><td>The same Raft log.</td></tr>
+        <tr><td><strong>Chunk servers</strong></td><td>Store chunk replicas, accept writes, forward them (as primary), write padding during recovery, copy chunks for re-replication.</td><td>Chunk files, plus a journal saying which record or padding sits at each offset.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="append">
+  <span class="sec-num">3</span>
+  <h2>One append, step by step</h2>
+  <div class="col">
+    <p>Step through a single append of request ID 7. The panel under the diagram shows what is durable where
+      after each step, which is exactly what survives if a process crashes at that moment.</p>
+  </div>
+  <div class="stepper fig">
+    <div class="step-controls">
+      <button type="button" id="prev">Previous</button>
+      <div class="step-dots" id="dots" role="group" aria-label="Steps"></div>
+      <button type="button" id="next">Next</button>
+    </div>
+    <div class="scroll">
+      <svg class="seq" viewBox="0 0 920 456" role="img" aria-label="Sequence of one append: log intent, prepare with a Raft write, write to the primary, forward to secondaries, commit with a Raft write, log the acknowledgement." style="min-width:660px">
+        <defs>
+          <marker id="seq-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="mk-ink"/></marker>
+          <marker id="seq-acc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="mk-acc"/></marker>
+        </defs>
+        <g>
+          <rect x="25" y="10" width="130" height="34" rx="4" class="d-box"/><text x="90" y="32" text-anchor="middle" class="d-t">Client</text>
+          <rect x="235" y="10" width="130" height="34" rx="4" class="d-box"/><text x="300" y="32" text-anchor="middle" class="d-t">Leader m1</text>
+          <rect x="400" y="10" width="140" height="34" rx="4" class="d-box"/><text x="470" y="32" text-anchor="middle" class="d-t">Followers m2, m3</text>
+          <rect x="585" y="10" width="130" height="34" rx="4" class="d-box"/><text x="650" y="32" text-anchor="middle" class="d-t">Primary cs1</text>
+          <rect x="755" y="10" width="150" height="34" rx="4" class="d-box"/><text x="830" y="32" text-anchor="middle" class="d-t">Secondaries cs2, cs3</text>
+          <line x1="90" y1="44" x2="90" y2="452" class="d-life"/>
+          <line x1="300" y1="44" x2="300" y2="452" class="d-life"/>
+          <line x1="470" y1="44" x2="470" y2="452" class="d-life"/>
+          <line x1="650" y1="44" x2="650" y2="452" class="d-life"/>
+          <line x1="830" y1="44" x2="830" y2="452" class="d-life"/>
+        </g>
+        <g class="msg" data-step="0">
+          <rect x="22" y="58" width="136" height="26" rx="3" class="d-box"/>
+          <text x="90" y="76" text-anchor="middle" class="d-m">log INTENT · fsync</text>
+        </g>
+        <g class="msg" data-step="1">
+          <line x1="92" y1="110" x2="298" y2="110" class="d-line" marker-end="url(#seq-ink)"/>
+          <text x="195" y="103" text-anchor="middle" class="d-s">PREPARE id 7</text>
+          <line x1="302" y1="138" x2="468" y2="138" class="d-line" marker-end="url(#seq-ink)"/>
+          <text x="385" y="131" text-anchor="middle" class="d-s">Raft: id 7 PENDING</text>
+          <line x1="468" y1="160" x2="302" y2="160" class="d-line" marker-end="url(#seq-ink)"/>
+          <text x="385" y="176" text-anchor="middle" class="d-s">on disk (2 of 3)</text>
+          <line x1="298" y1="196" x2="92" y2="196" class="d-line" marker-end="url(#seq-ink)"/>
+          <text x="195" y="189" text-anchor="middle" class="d-s">reserved: chunk 4 @168</text>
+        </g>
+        <g class="msg" data-step="2">
+          <line x1="92" y1="226" x2="648" y2="226" class="d-line" marker-end="url(#seq-ink)"/>
+          <text x="370" y="219" text-anchor="middle" class="d-s">WRITE record id 7 → chunk 4 @168</text>
+          <rect x="590" y="236" width="120" height="22" rx="3" class="d-box"/>
+          <text x="650" y="251" text-anchor="middle" class="d-m">write · fsync</text>
+        </g>
+        <g class="msg" data-step="3">
+          <line x1="652" y1="280" x2="828" y2="280" class="d-line" marker-end="url(#seq-ink)"/>
+          <text x="740" y="273" text-anchor="middle" class="d-s">forward</text>
+          <line x1="828" y1="302" x2="652" y2="302" class="d-line" marker-end="url(#seq-ink)"/>
+          <text x="740" y="318" text-anchor="middle" class="d-s">on disk</text>
+          <line x1="648" y1="334" x2="92" y2="334" class="d-line" marker-end="url(#seq-ink)"/>
+          <text x="370" y="327" text-anchor="middle" class="d-s">OK: on all 3 replicas</text>
+        </g>
+        <g class="msg" data-step="4">
+          <line x1="92" y1="362" x2="298" y2="362" class="d-line" marker-end="url(#seq-ink)"/>
+          <text x="195" y="355" text-anchor="middle" class="d-s">COMMIT id 7</text>
+          <line x1="302" y1="384" x2="468" y2="384" class="d-line" marker-end="url(#seq-ink)"/>
+          <text x="385" y="377" text-anchor="middle" class="d-s">Raft: id 7 COMMITTED</text>
+          <line x1="468" y1="402" x2="302" y2="402" class="d-line" marker-end="url(#seq-ink)"/>
+          <line x1="298" y1="414" x2="92" y2="414" class="d-line" marker-end="url(#seq-ink)"/>
+          <text x="195" y="408" text-anchor="middle" class="d-s">OK, acknowledged</text>
+        </g>
+        <g class="msg" data-step="5">
+          <rect x="22" y="424" width="136" height="26" rx="3" class="d-box"/>
+          <text x="90" y="442" text-anchor="middle" class="d-m">log ACKED · fsync</text>
+        </g>
+      </svg>
+    </div>
+    <div class="step-text" id="stepText" aria-live="polite"></div>
+    <div class="state-grid">
+      <div class="state" id="stClient"><span class="lbl">Client log</span><span class="val"></span></div>
+      <div class="state" id="stMeta"><span class="lbl">Master metadata (Raft)</span><span class="val"></span></div>
+      <div class="state" id="stChunks"><span class="lbl">Chunk replicas</span><span class="val"></span></div>
+    </div>
+    <p class="crash-hint" id="crashHint"></p>
+  </div>
+
+  <div class="callout col">
+    <p><strong>When is an append acknowledged?</strong> Only when the record is on disk on all three replicas of
+      its chunk <em>and</em> its <code>COMMITTED</code> status is in the Raft log of at least two of the three
+      masters. That is the end of step 4. Everything before it may be retried; nothing after it can be lost.</p>
+  </div>
+  <div class="col">
+    <h3>Three details that make retries safe</h3>
+    <p><strong>The master picks the offset.</strong> In GFS the primary chunk server picks it. Here the
+      reservation <code>(chunk 4, offset 168, attempt 1)</code> is in the replicated metadata before any byte is
+      written, so a retry always targets the same bytes, and recovery knows exactly where to look.</p>
+    <p><strong>Writes are idempotent.</strong> A chunk server that already holds request 7, attempt 1 at offset
+      168 just answers OK again.</p>
+    <p><strong>Commit is conditional.</strong> The <code>COMMITTED</code> entry only applies if the attempt is
+      still <code>PENDING</code>. Recovery's abort is conditional in the same way, so the client and recovery
+      can never both win.</p>
+    <p>If the client loses the commit reply, it does not repeat only the commit. It starts the whole append
+      again at step 1 with the same request ID, and the master's request table answers with the original
+      result.</p>
+  </div>
+</section>
+
+<section id="storage">
+  <span class="sec-num">4</span>
+  <h2>What is stored where</h2>
+  <div class="col">
+    <p>Each reservation is a byte range with its own small life cycle in the replicated metadata. The request
+      table entry for the request ID follows the state of its current attempt.</p>
+  </div>
+  <figure>
+    <div class="fig scroll">
+      <svg viewBox="0 0 780 200" role="img" aria-label="A reserved range starts PENDING, becomes COMMITTED by the client's commit or recovery's roll-forward, or ABORTED by recovery and then PADDED once padding is written. COMMITTED and PADDED are resolved." style="min-width:600px">
+        <defs>
+          <marker id="sa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="mk-ink"/></marker>
+        </defs>
+        <rect x="20" y="78" width="150" height="46" rx="4" class="d-warnbox"/>
+        <text x="95" y="106" text-anchor="middle" class="d-t">PENDING</text>
+        <rect x="320" y="20" width="160" height="46" rx="4" class="d-okbox"/>
+        <text x="400" y="48" text-anchor="middle" class="d-t">COMMITTED</text>
+        <rect x="320" y="136" width="160" height="46" rx="4" class="d-box"/>
+        <text x="400" y="164" text-anchor="middle" class="d-t">ABORTED</text>
+        <rect x="600" y="136" width="160" height="46" rx="4" class="d-okbox"/>
+        <text x="680" y="164" text-anchor="middle" class="d-t">PADDED</text>
+        <line x1="170" y1="92" x2="318" y2="46" class="d-line" marker-end="url(#sa)"/>
+        <text x="236" y="56" text-anchor="middle" class="d-s">client commit or</text>
+        <text x="236" y="71" text-anchor="middle" class="d-s">roll-forward</text>
+        <line x1="170" y1="112" x2="318" y2="158" class="d-line" marker-end="url(#sa)"/>
+        <text x="236" y="152" text-anchor="middle" class="d-s">recovery aborts</text>
+        <line x1="480" y1="159" x2="598" y2="159" class="d-line" marker-end="url(#sa)"/>
+        <text x="539" y="151" text-anchor="middle" class="d-s">padding written</text>
+        <text x="620" y="40" class="d-s d-ok-t">resolved: readers may</text>
+        <text x="620" y="55" class="d-s d-ok-t">see these bytes</text>
+      </svg>
+    </div>
+    <figcaption>Readers only read the resolved prefix of a chunk (the readable watermark), so a pending append is
+      never visible and an aborted one is skipped by its padding header.</figcaption>
+  </figure>
+  <div class="col">
+    <h3>The record on disk</h3>
+    <p>Every reserved range holds one framed record: a 48-byte header followed by the payload. Because the header
+      carries the request ID and checksums, anyone can parse a chunk file and tell which request each record
+      belongs to, without asking the master. The verifier relies on this.</p>
+  </div>
+  <div class="scroll" role="img" aria-label="The 48-byte record header: magic 4 bytes, kind 1, reserved 3, length 4, attempt 4, payload CRC 4, client ID 16, sequence number 8, header CRC 4.">
+    <div class="bytes">
+      <div><b>magic</b><span>4</span></div>
+      <div><b>kind</b><span>1</span></div>
+      <div><b>–</b><span>3</span></div>
+      <div><b>length</b><span>4</span></div>
+      <div><b>attempt</b><span>4</span></div>
+      <div><b>data CRC</b><span>4</span></div>
+      <div class="id"><b>client ID</b><span>16</span></div>
+      <div class="id"><b>seq</b><span>8</span></div>
+      <div><b>hdr CRC</b><span>4</span></div>
+    </div>
+  </div>
+  <p class="col" style="font-size:14px;color:var(--muted);margin-top:8px">Byte widths shown under each field.
+    Kind is data or padding. Client ID plus sequence number is the request ID. CRC-32C checksums catch torn or
+    corrupted records.</p>
+</section>
+
+<section id="crashes">
+  <span class="sec-num">5</span>
+  <h2>Crash points: what breaks, what fixes it</h2>
+  <div class="col">
+    <p>The code has twelve named places where a test can kill the process with <code>SIGKILL</code>: no
+      cleanup, no flushing, exactly like pulling the plug on the process. Pick one to see the state it leaves
+      behind and how the system recovers.</p>
+  </div>
+  <div class="fig">
+    <div class="groups" id="groups"></div>
+    <div class="crash-card" id="crashCard" aria-live="polite"></div>
+  </div>
+</section>
+
+<section id="recovery">
+  <span class="sec-num">6</span>
+  <h2>Recovery</h2>
+  <div class="col">
+    <h3>Unfinished appends</h3>
+    <p>A crash anywhere between steps 1 and 4 leaves a range <code>PENDING</code>. The leader's reconciler
+      resolves it either when it has been pending for 3 seconds (the client vanished) or straight away when the
+      client reports that its write failed.</p>
+  </div>
+  <figure>
+    <div class="fig scroll">
+      <svg viewBox="0 0 800 400" role="img" aria-label="Recovery asks every replica what it holds. If every replica has the exact record, the range is committed. Otherwise it is aborted, padding is written to every replica, and the range becomes padded; replicas that could not be padded are dropped." style="min-width:620px">
+        <defs>
+          <marker id="ra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="mk-ink"/></marker>
+        </defs>
+        <rect x="40" y="12" width="380" height="46" rx="4" class="d-warnbox"/>
+        <text x="230" y="32" text-anchor="middle" class="d-t">Range still PENDING</text>
+        <text x="230" y="49" text-anchor="middle" class="d-s">after 3 s, or the client reports a failed write</text>
+        <line x1="230" y1="58" x2="230" y2="80" class="d-line" marker-end="url(#ra)"/>
+        <rect x="40" y="82" width="380" height="46" rx="4" class="d-box"/>
+        <text x="230" y="102" text-anchor="middle" class="d-t">Ask every replica</text>
+        <text x="230" y="119" text-anchor="middle" class="d-s">what do you hold at this offset?</text>
+        <line x1="230" y1="128" x2="230" y2="150" class="d-line" marker-end="url(#ra)"/>
+        <polygon points="230,152 400,192 230,232 60,192" class="d-box"/>
+        <text x="230" y="188" text-anchor="middle" class="d-t">All hold the exact record,</text>
+        <text x="230" y="205" text-anchor="middle" class="d-t">checksums valid?</text>
+        <line x1="400" y1="192" x2="508" y2="192" class="d-line" marker-end="url(#ra)"/>
+        <text x="452" y="184" text-anchor="middle" class="d-s">yes</text>
+        <rect x="510" y="164" width="270" height="56" rx="4" class="d-okbox"/>
+        <text x="645" y="187" text-anchor="middle" class="d-t">Raft: COMMITTED</text>
+        <text x="645" y="205" text-anchor="middle" class="d-s">roll forward: stored exactly once</text>
+        <line x1="230" y1="232" x2="230" y2="254" class="d-line" marker-end="url(#ra)"/>
+        <text x="242" y="248" class="d-s">no</text>
+        <rect x="40" y="256" width="380" height="40" rx="4" class="d-box"/>
+        <text x="230" y="281" text-anchor="middle" class="d-t">Raft: ABORTED</text>
+        <line x1="230" y1="296" x2="230" y2="318" class="d-line" marker-end="url(#ra)"/>
+        <rect x="40" y="320" width="380" height="64" rx="4" class="d-box"/>
+        <text x="230" y="341" text-anchor="middle" class="d-t">Write padding on every replica</text>
+        <text x="230" y="358" text-anchor="middle" class="d-s">fences the range: a late write is rejected</text>
+        <text x="230" y="374" text-anchor="middle" class="d-s">unreachable replicas are dropped</text>
+        <line x1="420" y1="352" x2="508" y2="352" class="d-line" marker-end="url(#ra)"/>
+        <rect x="510" y="324" width="270" height="56" rx="4" class="d-okbox"/>
+        <text x="645" y="347" text-anchor="middle" class="d-t">Raft: PADDED</text>
+        <text x="645" y="365" text-anchor="middle" class="d-s">a retry gets a new attempt elsewhere</text>
+      </svg>
+    </div>
+    <figcaption>If the leader crashes between "ABORTED" and the padding (crash point R1), the next leader sees the
+      ABORTED range in the replicated metadata and finishes the padding.</figcaption>
+  </figure>
+  <div class="col">
+    <h3>Master failover</h3>
+    <p>If the leader stops sending heartbeats for 500 ms, a follower starts a Raft election and wins with two
+      of three votes. Before answering anything, the new leader waits on a Raft <em>barrier</em>: every entry
+      committed by earlier leaders is applied first. That is why a retry can never miss a commit made just
+      before the crash. Clients and chunk servers find the new leader through <code>NOT_LEADER</code> replies
+      that name it, or by trying the next master.</p>
+    <h3>Chunk server failure</h3>
+    <p>A chunk server that misses 4 seconds of heartbeats is declared dead, or immediately if a request to it
+      fails during recovery. Chunks that lost a replica are sealed, so new appends go to a fresh chunk on healthy
+      servers. Once every range in a sealed chunk is resolved, its bytes are final, and the leader copies it to
+      another server and swaps the replica set in one Raft command.</p>
+    <h3>Leases</h3>
+    <p>The primary holds a 10-second lease from the leader. Unlike in GFS, safety does not depend on only one
+      primary existing: offsets come from the master and writes are idempotent, so two primaries could only ever
+      write identical bytes to the same range. A new leader can therefore grant leases at once after failover.</p>
+  </div>
+</section>
+
+<section id="verify">
+  <span class="sec-num">7</span>
+  <h2>How it is checked</h2>
+  <div class="col">
+    <p>After every experiment the verifier waits for recovery to finish, then reads the raw bytes of every chunk
+      from every replica, ignoring what the master says the file contains. It parses every record by its header
+      and compares the result with every client's request log.</p>
+  </div>
+  <div class="tbl">
+    <table>
+      <thead><tr><th></th><th>Invariant</th><th>What breaking it would mean</th></tr></thead>
+      <tbody>
+        <tr><td><strong>I1</strong></td><td>Every acknowledged request is stored exactly once, at the offset it was acknowledged with</td><td>Lost or duplicated data the client was told is safe</td></tr>
+        <tr><td><strong>I2</strong></td><td>No request is stored more than once, acknowledged or not</td><td>A retry created an extra record</td></tr>
+        <tr><td><strong>I3</strong></td><td>Every stored record matches a logged client intent (path, length, SHA-256)</td><td>Corrupt or invented data</td></tr>
+        <tr><td><strong>I4</strong></td><td>All replicas of a chunk hold identical bytes and parse cleanly</td><td>Replicas diverged, or a torn record survived</td></tr>
+        <tr><td><strong>I5</strong></td><td>All three masters have the same state hash at the same applied index</td><td>The metadata replicas disagree</td></tr>
+        <tr><td><strong>I6</strong></td><td>No unfinished (PENDING or ABORTED) operations remain</td><td>Recovery left work undone</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="col">A request that was logged but never acknowledged may end up stored once or not at all. Both are
+    allowed by the acknowledgement rule; stored twice is not.</p>
+</section>
+
+<section id="run">
+  <span class="sec-num">8</span>
+  <h2>Run it yourself</h2>
+  <p class="col">From the <code>gfs/</code> folder of the project. The full guide, with expected output and
+    troubleshooting, is <code>gfs/RUNNING.md</code>.</p>
+  <div class="cmds">
+    <div class="cmd">
+      <h4>Put Go on the PATH, build and test</h4>
+      <p>Once per terminal for the PATH. Every test package should print ok.</p>
+      <div class="bar"><pre id="c1">export PATH=$HOME/.local/go/bin:$HOME/go/bin:$HOME/.local/protoc/bin:$PATH
+make build
+make test</pre><button class="copy" type="button" data-for="c1">Copy</button></div>
+    </div>
+    <div class="cmd">
+      <h4>Watch the key scenario</h4>
+      <p>The leader crashes right after committing; the retry is answered from the request table; the verifier
+        passes. With <code>--no-dedup</code> the same run stores the record twice and the verifier fails.</p>
+      <div class="bar"><pre id="c2">bin/gfs lab demo
+bin/gfs lab demo --no-dedup</pre><button class="copy" type="button" data-for="c2">Copy</button></div>
+    </div>
+    <div class="cmd">
+      <h4>Use a cluster by hand</h4>
+      <p>Start the cluster in one terminal, then use the client from another.</p>
+      <div class="bar"><pre id="c3">bin/gfs lab up
+# second terminal:
+export GFS_MASTERS=127.0.0.1:17001,127.0.0.1:17002,127.0.0.1:17003
+bin/gfs status
+bin/gfs create /log
+bin/gfs append /log "hello world"
+bin/gfs read -v /log
+bin/gfs failpoint 127.0.0.1:17001 M4     # crash that master after its next commit</pre><button class="copy" type="button" data-for="c3">Copy</button></div>
+    </div>
+    <div class="cmd">
+      <h4>Run it in Docker containers</h4>
+      <p>Starts the Docker VM, then runs the container fault test: leader killed, crash point M4, network
+        disconnect, chunk servers paused and killed, then verification. About 2 minutes.</p>
+      <div class="bar"><pre id="c5">export PATH=$HOME/.local/bin:$PATH
+colima start --vm-type vz --cpu 4 --memory 6
+sh deploy/docker-faults.sh
+colima stop     # when finished</pre><button class="copy" type="button" data-for="c5">Copy</button></div>
+    </div>
+    <div class="cmd">
+      <h4>Run the experiments and draw the figures</h4>
+      <p>Everything in the results: about 1.5 hours. Each experiment can also be run on its own (see RUNNING.md).</p>
+      <div class="bar"><pre id="c4">make experiments
+.venv/bin/python scripts/plot.py results
+python3 scripts/summarize.py results</pre><button class="copy" type="button" data-for="c4">Copy</button></div>
+    </div>
+  </div>
+</section>
+
+<section id="code">
+  <span class="sec-num">9</span>
+  <h2>The code, piece by piece</h2>
+  <div class="col">
+    <p>About 6,600 lines of Go, but ten pieces carry the whole design. First, where things live; then each
+      piece with its real code, trimmed to the lines that matter (<code>…</code> marks lines left out), and
+      what to notice in it.</p>
+  </div>
+  <div class="tbl">
+    <table>
+      <thead><tr><th>Folder</th><th>What lives there</th><th>Start reading at</th></tr></thead>
+      <tbody>
+        <tr><td><code>internal/master</code></td><td>Replicated state machine, Raft setup, request handlers, reconciler, re-replication</td><td><code>applyPrepare</code>, <code>PrepareAppend</code>, <code>reconcileLocked</code></td></tr>
+        <tr><td><code>internal/chunkserver</code></td><td>Chunk files with journal, idempotent and fenced writes, forwarding, heartbeats</td><td><code>WriteRecord</code>, <code>Pad</code>, <code>Write</code></td></tr>
+        <tr><td><code>internal/client</code></td><td>Request IDs, durable request log, the append retry loop, reads</td><td><code>appendSeq</code></td></tr>
+        <tr><td><code>internal/record</code></td><td>The 48-byte record header and parser</td><td><code>EncodeData</code>, <code>ParseAll</code></td></tr>
+        <tr><td><code>internal/verify</code></td><td>The invariant checker</td><td><code>Run</code></td></tr>
+        <tr><td><code>internal/lab</code></td><td>Local process cluster, crash trials, chaos, failover, recovery and benchmarks</td><td><code>runTrial</code>, <code>chaos</code></td></tr>
+        <tr><td><code>internal/failpoint</code></td><td>The crash points</td><td><code>Inject</code></td></tr>
+        <tr><td><code>proto/gfs.proto</code></td><td>Every RPC between the processes</td><td><code>PrepareRequest</code></td></tr>
+        <tr><td><code>cmd/gfs</code></td><td>The single binary: every server role, client commands, workload, verifier, lab</td><td><code>main</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Follow one append through the code</h3>
+  <ol class="path" aria-label="Functions an append passes through, in order">
+    <li><a href="#cp-client-log">client · appendSeq</a></li>
+    <li><a href="#cp-prepare">master · PrepareAppend</a></li>
+    <li><a href="#cp-fsm">state machine · applyPrepare</a></li>
+    <li><a href="#cp-write">chunk server · Write</a></li>
+    <li><a href="#cp-write">store · WriteRecord</a></li>
+    <li><a href="#cp-commit">master · CommitAppend</a></li>
+    <li><a href="#cp-commit">state machine · applyCommit</a></li>
+    <li><a href="#cp-loop">client · ack</a></li>
+  </ol>
+
+  <article class="piece" id="cp-client-log">
+    <h3><span class="pn">1</span> The request ID is written down before anything is sent</h3>
+    <p class="where">internal/client/client.go · <code>appendSeq</code> and internal/client/reqlog.go · <code>Append</code></p>
+    <p>The first lines of every append. The request ID is the client's 32-character ID plus a sequence number.
+      Before the first network message, an <code>intent</code> line is appended to the client's log file and
+      synced to disk.</p>
+    <div class="code"><pre><code class="language-go" data-src="src-1"></code></pre></div>
+    <ol class="notes">
+      <li><code>record.ReqID(c.hex, seq)</code> builds the ID, for example <code>8dfa…c666-4</code>. When a
+        client restarts, <code>Open</code> reads its log and continues numbering after the highest sequence
+        number it finds, so IDs are never reused.</li>
+      <li>The intent stores the SHA-256 of the payload. The verifier later uses it to prove that every stored
+        record is exactly what some client asked to append.</li>
+      <li><code>l.mode.Sync(l.f)</code> is the fsync. <code>Append</code> returns only after the line is on disk,
+        which is what "request ID assigned before transmission" means in practice.</li>
+      <li><code>failpoint.Inject("C1")</code> is crash point C1: the intent is on disk and nothing has been
+        sent.</li>
+    </ol>
+  </article>
+
+  <article class="piece" id="cp-loop">
+    <h3><span class="pn">2</span> The client's retry loop</h3>
+    <p class="where">internal/client/client.go · <code>appendSeq</code> (the loop)</p>
+    <p>The three protocol steps sit inside one loop that keeps going until the append is acknowledged or the
+      timeout expires. Every way out of a step that leaves the outcome unknown goes back to the top, to
+      Prepare, with the same request ID.</p>
+    <div class="code"><pre><code class="language-go" data-src="src-2"></code></pre></div>
+    <ol class="notes">
+      <li>If Prepare answers <code>Committed</code>, the request already finished on some earlier attempt (the
+        master crashed before replying, or this client crashed before logging the ack). The client is done,
+        and records that the answer came from the request table (<code>Dedup = true</code>).</li>
+      <li>If the write fails, the client sets <code>writeFailed</code>. The next Prepare carries that flag, so
+        the master resolves the failed attempt (roll forward or abort and pad) before answering.</li>
+      <li>The commit uses <code>callMasterOpts(ctx, true, …)</code>: "fail fast". If the commit's reply is lost,
+        the client does not blindly repeat the commit. It goes back to Prepare, where the request table tells it
+        what happened. This is the path crash point M4 tests.</li>
+      <li><code>ABORTED</code> on commit means recovery aborted this attempt first. The loop continues, and the
+        next Prepare creates attempt 2 at a new offset.</li>
+      <li><code>ack</code> writes the <code>acked</code> line (chunk and offset) and fsyncs it. Crash point C2 sits
+        just before that write.</li>
+    </ol>
+  </article>
+
+  <article class="piece" id="cp-prepare">
+    <h3><span class="pn">3</span> The master answers a Prepare</h3>
+    <p class="where">internal/master/server.go · <code>PrepareAppend</code></p>
+    <p>The leader's handler for step 1. A known request is answered straight from the replicated state. A new
+      request becomes a Raft command.</p>
+    <div class="code"><pre><code class="language-go" data-src="src-3"></code></pre></div>
+    <ol class="notes">
+      <li><code>isReady()</code> is true only on a leader that has passed its Raft barrier (piece 8). Every other
+        master answers <code>NOT_LEADER</code> with a hint, and the client goes there.</li>
+      <li>The fast path reads the state machine without a Raft round. That is safe because the state machine
+        only ever contains committed entries: if it says <code>COMMITTED</code>, it is.</li>
+      <li><code>m.apply(c)</code> sends the command through Raft and waits until a majority has it on disk and it
+        has been applied. Placement (<code>NewReplicas</code>) is decided here, on the leader, and travels inside
+        the command so that every replica applies the same decision.</li>
+      <li>M1 crashes before the command is committed; M2 crashes after it is committed but before the reply.</li>
+      <li><code>ensureLease</code> makes sure one live replica holds the primary lease and returns its address
+        with the two secondaries.</li>
+    </ol>
+  </article>
+
+  <article class="piece" id="cp-fsm">
+    <h3><span class="pn">4</span> The request table and the reservation</h3>
+    <p class="where">internal/master/fsm.go · <code>applyPrepare</code></p>
+    <p>This function runs on all three masters, in the same order, when a prepare command is committed. It is
+      where deduplication actually happens.</p>
+    <div class="code"><pre><code class="language-go" data-src="src-4"></code></pre></div>
+    <ol class="notes">
+      <li><code>sess.gc(c.AckedThrough)</code> deletes finished entries the client has already acknowledged and
+        logged. This keeps the request table from growing forever.</li>
+      <li>The same ID with a different path, length or checksum is rejected as <code>MISMATCH</code>: a request
+        ID can never be reused for different data.</li>
+      <li>The dedup decision: <code>COMMITTED</code> returns the original chunk and offset (nothing new is
+        reserved); <code>PENDING</code> returns the same reservation, so a retry writes to the same bytes.</li>
+      <li>Only an <code>ABORTED</code> entry (or a new ID) gets a fresh reservation. <code>e.Attempt++</code> means
+        attempt 2 never collides with attempt 1: they get different offsets and different record headers.</li>
+      <li>The new range starts as <code>PENDING</code>, and <code>ch.Tail</code> moves forward, so reservations
+        never overlap.</li>
+      <li>Nothing here reads the clock or picks servers. The time (<code>c.Now</code>) and the replicas
+        (<code>c.NewReplicas</code>) come inside the command, which is why all three masters end up byte-for-byte
+        identical (invariant I5).</li>
+    </ol>
+  </article>
+
+  <article class="piece" id="cp-commit">
+    <h3><span class="pn">5</span> Commit only if the attempt is still pending</h3>
+    <p class="where">internal/master/server.go · <code>CommitAppend</code> and internal/master/fsm.go · <code>applyCommit</code></p>
+    <p>Step 3. The handler proposes the commit through Raft; the state machine applies it only if that exact
+      attempt is still <code>PENDING</code>.</p>
+    <div class="code"><pre><code class="language-go" data-src="src-5"></code></pre></div>
+    <ol class="notes">
+      <li>M3 crashes when the data is on all three replicas but the commit has not been proposed: the gap between
+        a chunk update and a metadata update.</li>
+      <li>M4 crashes after the commit is in the Raft log of a majority but before the client hears about it. This
+        is the scenario the project brief asks for.</li>
+      <li><code>sameRequest</code> checks client ID, sequence number and attempt, so a commit can only ever resolve
+        its own reservation.</li>
+      <li>The <code>switch</code> is the conditional part. A repeated commit returns OK (idempotent). If recovery
+        already aborted or padded the range, the commit gets <code>ABORTED</code>. Because Raft orders all
+        commands, a client commit and a recovery abort can never both succeed.</li>
+      <li><code>ch.compact()</code> moves the chunk's readable watermark past every resolved range. Readers only
+        read below it.</li>
+    </ol>
+  </article>
+
+  <article class="piece" id="cp-write">
+    <h3><span class="pn">6</span> Chunk server writes: idempotent and fenced</h3>
+    <p class="where">internal/chunkserver/server.go · <code>Write</code> and internal/chunkserver/store.go · <code>WriteRecord</code></p>
+    <p>Step 2. The primary checks the record, writes it, then forwards it to the secondaries. The store decides
+      what to do based on its journal: what is already at this offset?</p>
+    <div class="code"><pre><code class="language-go" data-src="src-6"></code></pre></div>
+    <ol class="notes">
+      <li><code>record.Decode</code> verifies the header checksum and the payload checksum before anything is
+        written. Corrupted data is refused at the door.</li>
+      <li>Only the lease holder accepts a write as primary. A primary that restarted and forgot its lease answers
+        <code>NOT_PRIMARY</code>, and the client asks the master for a fresh lease.</li>
+      <li>The journal check makes writes idempotent (same request, same attempt: OK again) and fenced (a padded
+        range: <code>FENCED</code>, so a delayed write can never bring an aborted attempt back).</li>
+      <li>Data is synced first and the journal entry written second. So the journal never points at bytes that
+        are not on disk, and a crash in between just leaves bytes nobody refers to.</li>
+      <li>S1 writes half the record and dies: a torn record with no journal entry. P1 dies after the local write,
+        before forwarding. P2 dies after all replicas have it, before replying.</li>
+    </ol>
+  </article>
+
+  <article class="piece" id="cp-reconcile">
+    <h3><span class="pn">7</span> Recovery: roll forward or abort and pad</h3>
+    <p class="where">internal/master/recovery.go · <code>reconcileLocked</code></p>
+    <p>Called by the leader's background loop for ranges pending longer than 3 seconds, and immediately when a
+      client reports a failed write. It is the "reconcile unfinished operations" part of the brief.</p>
+    <div class="code"><pre><code class="language-go" data-src="src-7"></code></pre></div>
+    <ol class="notes">
+      <li>Every replica of the reservation is asked, in parallel, what it holds at the offset. A replica that does
+        not answer is marked suspect at once, so new chunks avoid it.</li>
+      <li>Roll forward only if every replica holds the exact record (same ID, attempt, checksum and length) and its
+        bytes are intact. Then the record exists exactly once, so committing it is safe.</li>
+      <li>Otherwise <code>OpAbort</code> goes through Raft first. If it does not return <code>ABORTED</code>, the
+        client committed first (or this master lost leadership), and recovery stops.</li>
+      <li>R1 crashes between the abort and the padding. The next leader's loop finds the range still
+        <code>ABORTED</code> and runs only the padding part.</li>
+      <li>Replicas that could not be padded are removed from the chunk in the <code>OpPadded</code> command, and the
+        chunk is sealed. Re-replication later brings it back to three copies.</li>
+    </ol>
+  </article>
+
+  <article class="piece" id="cp-leader">
+    <h3><span class="pn">8</span> Becoming leader, and sending commands through Raft</h3>
+    <p class="where">internal/master/server.go · <code>watchLeadership</code> and <code>apply</code></p>
+    <p>What happens on the follower that wins the election after the old leader dies, and the one function every
+      metadata change goes through.</p>
+    <div class="code"><pre><code class="language-go" data-src="src-8"></code></pre></div>
+    <ol class="notes">
+      <li><code>Barrier</code> waits until every entry committed by earlier leaders has been applied to this
+        master's state machine. Only after it returns does <code>ready</code> become true. Without it, a retry could
+        reach the new leader before the old leader's <code>COMMITTED</code> entry is applied, and be executed again.</li>
+      <li>Leases and chunk server liveness are not replicated; the new leader starts them fresh, with a grace period
+        for every known chunk server.</li>
+      <li>The new leader immediately starts the recovery loop, which picks up anything the old leader left
+        unfinished.</li>
+      <li><code>apply</code> stamps the time into the command, so the state machine never reads a clock itself.
+        <code>raft.Apply</code> returns only when the entry is committed on a majority and applied here. If
+        leadership is lost meanwhile it returns an error, the client retries, and deduplication makes the retry
+        safe.</li>
+    </ol>
+  </article>
+
+  <article class="piece" id="cp-failpoint">
+    <h3><span class="pn">9</span> How a crash point kills the process</h3>
+    <p class="where">internal/failpoint/failpoint.go · <code>Inject</code> and <code>Crash</code></p>
+    <p>The whole fault-injection mechanism. Crash points are armed through an environment variable
+      (<code>GFS_FAILPOINTS=M4=crash</code>) or at run time by the test harness over the admin RPC.</p>
+    <div class="code"><pre><code class="language-go" data-src="src-9"></code></pre></div>
+    <ol class="notes">
+      <li>An unarmed crash point costs one map lookup and does nothing.</li>
+      <li><code>SIGKILL</code> to its own process ends it immediately: no deferred code, no buffered output, no
+        graceful shutdown. Whatever was not synced to disk is gone, exactly as in a real crash.</li>
+      <li>Inside a Docker container our program is process 1, and Linux ignores a kill signal that process 1
+        sends to itself. The Docker test caught this (the master froze instead of dying), so <code>Crash</code> now
+        falls back to <code>os.Exit</code>, which is just as abrupt.</li>
+      <li>The test harness sees the process die, restarts it after a short random delay, and later runs the
+        verifier.</li>
+    </ol>
+  </article>
+
+  <article class="piece" id="cp-verify">
+    <h3><span class="pn">10</span> The verifier compares disk bytes with client logs</h3>
+    <p class="where">internal/verify/verify.go · <code>Run</code></p>
+    <p>The check behind every result. It never trusts the master's description of a file: it reads the raw chunk
+      bytes from every replica and parses them by their headers.</p>
+    <div class="code"><pre><code class="language-go" data-src="src-10"></code></pre></div>
+    <ol class="notes">
+      <li>Every replica of every chunk is read and parsed. Any two replicas whose bytes differ, or a replica that
+        does not parse, is an I4 violation.</li>
+      <li><code>occ</code> maps each request ID to every place it was found on disk. Padding records are skipped.</li>
+      <li>I1: each acknowledged request must be found exactly once, at the chunk and offset in the client's
+        <code>acked</code> line.</li>
+      <li>I2: no request may be found twice, acknowledged or not. This is the check the no-dedup baseline fails.</li>
+      <li>I3: each record must match a logged intent (path, length, SHA-256), so nothing was invented or
+        corrupted.</li>
+    </ol>
+  </article>
+</section>
+
+<section id="results">
+  <span class="sec-num">10</span>
+  <h2>Results</h2>
+  <ul class="facts">
+    <li><b>1,200</b><span>crash trials, 0 violations</span></li>
+    <li><b>253</b><span>duplicates with dedup off (0 with it on)</span></li>
+    <li><b>321,329</b><span>appends through 99 random faults, 0 violations</span></li>
+    <li><b>1.03 s</b><span>median time to a ready new leader</span></li>
+    <li><b>4,169/s</b><span>appends with 32 clients (fsync)</span></li>
+  </ul>
+  <p class="col">All experiments ran on one Apple M5 laptop with the eight servers as separate processes sharing one
+    SSD. The full tables are in <code>gfs/results/SUMMARY.md</code> and the report.</p>
+
+  <h3>Every crash point, 100 trials each</h3>
+  <div class="tbl">
+    <table>
+      <thead><tr><th>Point</th><th>Crash location</th><th class="num">Fired</th><th class="num">Trials failing</th><th class="num">Acked</th><th class="num">Answered by dedup</th><th class="num">Ranges padded</th></tr></thead>
+      <tbody>
+        <tr><td><code>M1</code></td><td>master, before PENDING is committed</td><td class="num">100</td><td class="num">0</td><td class="num">4,000</td><td class="num">12</td><td class="num">0</td></tr>
+        <tr><td><code>M2</code></td><td>master, PENDING committed, before reply</td><td class="num">100</td><td class="num">0</td><td class="num">4,000</td><td class="num">11</td><td class="num">0</td></tr>
+        <tr><td><code>M3</code></td><td>master, chunks written, before commit</td><td class="num">100</td><td class="num">0</td><td class="num">4,000</td><td class="num">20</td><td class="num">0</td></tr>
+        <tr><td><code>M4</code></td><td>master, COMMITTED, before reply</td><td class="num">100</td><td class="num">0</td><td class="num">4,000</td><td class="num">214</td><td class="num">0</td></tr>
+        <tr><td><code>R1</code></td><td>recovery, ABORTED, before padding</td><td class="num">100</td><td class="num">0</td><td class="num">3,984</td><td class="num">93</td><td class="num">298</td></tr>
+        <tr><td><code>P1</code></td><td>primary, local write, before forwarding</td><td class="num">80</td><td class="num">0</td><td class="num">11,360</td><td class="num">0</td><td class="num">320</td></tr>
+        <tr><td><code>P2</code></td><td>primary, all replicas written, before reply</td><td class="num">77</td><td class="num">0</td><td class="num">11,600</td><td class="num">0</td><td class="num">307</td></tr>
+        <tr><td><code>S1</code></td><td>secondary, torn write</td><td class="num">96</td><td class="num">0</td><td class="num">7,560</td><td class="num">0</td><td class="num">454</td></tr>
+        <tr><td><code>C1</code></td><td>client, intent logged, before send</td><td class="num">100</td><td class="num">0</td><td class="num">3,970</td><td class="num">41</td><td class="num">5</td></tr>
+        <tr><td><code>C2</code></td><td>client, acknowledged, before logging it</td><td class="num">100</td><td class="num">0</td><td class="num">3,979</td><td class="num">180</td><td class="num">1</td></tr>
+        <tr><td><code>C3</code></td><td>client, chunks written, before commit</td><td class="num">100</td><td class="num">0</td><td class="num">3,990</td><td class="num">154</td><td class="num">0</td></tr>
+        <tr><td><code>C4</code></td><td>client, reserved, before writing</td><td class="num">100</td><td class="num">0</td><td class="num">3,988</td><td class="num">14</td><td class="num">11</td></tr>
+        <tr><td><strong>All</strong></td><td></td><td class="num"><strong>1,153</strong></td><td class="num"><strong>0</strong></td><td class="num"><strong>66,431</strong></td><td></td><td></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="col">"Fired" is below 100 only for the chunk server points: P1 and P2 fire only when the armed server is
+    acting as primary, S1 only as a secondary. "Answered by dedup" is high exactly where the record was committed but
+    the client never heard (M4, C2, C3). "Ranges padded" is high where writes failed part-way (P1, P2, S1) or
+    recovery itself crashed (R1).</p>
+
+  <h3>The same crashes with deduplication switched off</h3>
+  <figure>
+    <div class="fig">
+      <p class="panel-title">Duplicate records after 30 trials per crash point, deduplication off</p>
+      <svg viewBox="0 0 640 262" role="img" aria-label="With deduplication off, crash point M4 left 75 duplicate records, C2 75, C3 103 and P2 none. With deduplication on, every point had zero.">
+        <line x1="60" y1="150" x2="620" y2="150" class="c-grid"/>
+        <line x1="60" y1="90" x2="620" y2="90" class="c-grid"/>
+        <line x1="60" y1="30" x2="620" y2="30" class="c-grid"/>
+        <line x1="60" y1="210" x2="620" y2="210" class="c-axis"/>
+        <text x="52" y="214" text-anchor="end" class="c-tick">0</text>
+        <text x="52" y="154" text-anchor="end" class="c-tick">40</text>
+        <text x="52" y="94" text-anchor="end" class="c-tick">80</text>
+        <text x="52" y="34" text-anchor="end" class="c-tick">120</text>
+        <path d="M95,210 V101.5 Q95,97.5 99,97.5 H161 Q165,97.5 165,101.5 V210 Z" class="c-bar"><title>M4: 75 duplicates with deduplication off, 0 with it on</title></path>
+        <path d="M235,210 V101.5 Q235,97.5 239,97.5 H301 Q305,97.5 305,101.5 V210 Z" class="c-bar"><title>C2: 75 duplicates with deduplication off, 0 with it on</title></path>
+        <path d="M375,210 V59.5 Q375,55.5 379,55.5 H441 Q445,55.5 445,59.5 V210 Z" class="c-bar"><title>C3: 103 duplicates with deduplication off, 0 with it on</title></path>
+        <rect x="515" y="200" width="70" height="10" fill="transparent"><title>P2: 0 duplicates even with deduplication off (recovery pads the first copy)</title></rect>
+        <text x="130" y="91" text-anchor="middle" class="c-val">75</text>
+        <text x="270" y="91" text-anchor="middle" class="c-val">75</text>
+        <text x="410" y="49" text-anchor="middle" class="c-val">103</text>
+        <text x="550" y="203" text-anchor="middle" class="c-val">0</text>
+        <text x="130" y="230" text-anchor="middle" class="c-cat">M4</text>
+        <text x="270" y="230" text-anchor="middle" class="c-cat">C2</text>
+        <text x="410" y="230" text-anchor="middle" class="c-cat">C3</text>
+        <text x="550" y="230" text-anchor="middle" class="c-cat">P2</text>
+        <text x="130" y="248" text-anchor="middle" class="c-tick">dedup on: 0</text>
+        <text x="270" y="248" text-anchor="middle" class="c-tick">dedup on: 0</text>
+        <text x="410" y="248" text-anchor="middle" class="c-tick">dedup on: 0</text>
+        <text x="550" y="248" text-anchor="middle" class="c-tick">dedup on: 0</text>
+      </svg>
+    </div>
+    <figcaption>Every M4, C2 and C3 trial stored the retried record a second time: 253 duplicates in 90 trials. P2
+      produced none even without deduplication, because recovery pads the first copy before the retry writes.
+      With deduplication on, all twelve crash points had zero duplicates.</figcaption>
+  </figure>
+
+  <h3>Random faults under load</h3>
+  <p class="col">Eight clients appended for 5 minutes while a fault was injected every 1 to 4 seconds: 99 faults,
+    namely 10 leader kills, 12 kills of a random master, 6 leader network partitions, 6 master pauses, 15 chunk
+    server kills, 14 chunk server pauses, 14 client crashes and 22 armed crash points (16 fired). Result: 321,329
+    appends acknowledged, 321,339 records on 2,169 replicas, <strong>zero violations</strong>, every chunk back to
+    three copies. A second, 2-minute run with full disk flushing (41 faults) also passed.</p>
+
+  <h3>The same cluster in Docker containers</h3>
+  <p class="col">Every master and chunk server was also run in its own Docker container, with its own disk volume
+    and network address. While 8 clients appended for 60 seconds, the test killed the leader container, fired
+    crash point M4 on the next leader (it crashed right after committing, and 9 retries were answered from the
+    request table), disconnected a leader from the network, paused one chunk server and killed another. Result:
+    45,089 appends acknowledged and <strong>all six invariants passed</strong>, with no duplicates, 12 aborted
+    ranges padded and every chunk back to three copies.</p>
+
+  <h3>Failover and recovery times</h3>
+  <div class="tbl">
+    <table>
+      <thead><tr><th>Measure</th><th class="num">Median</th><th class="num">p95</th><th class="num">Max</th></tr></thead>
+      <tbody>
+        <tr><td>Leader killed → new leader ready (30 kills)</td><td class="num">1,030 ms</td><td class="num">1,321 ms</td><td class="num">1,732 ms</td></tr>
+        <tr><td>Leader killed → next acknowledged append</td><td class="num">1,156 ms</td><td class="num">1,768 ms</td><td class="num">1,960 ms</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="tbl">
+    <table>
+      <thead><tr><th class="num">Unfinished appends</th><th class="num">Nothing written: abort + pad</th><th class="num">Written, not committed: roll forward</th></tr></thead>
+      <tbody>
+        <tr><td class="num">10</td><td class="num">251 ms</td><td class="num">256 ms</td></tr>
+        <tr><td class="num">100</td><td class="num">355 ms</td><td class="num">275 ms</td></tr>
+        <tr><td class="num">500</td><td class="num">386 ms</td><td class="num">305 ms</td></tr>
+        <tr><td class="num">1,000</td><td class="num">486 ms</td><td class="num">336 ms</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="col">The second table is the time a new leader needs, once ready, to resolve every append left
+    unfinished by clients that vanished. Every one was resolved correctly in all runs.</p>
+  <div class="tbl">
+    <table>
+      <thead><tr><th class="num">Data written</th><th class="num">Replicas lost</th><th class="num">Failure detected</th><th class="num">Three copies restored</th></tr></thead>
+      <tbody>
+        <tr><td class="num">8 MB</td><td class="num">7</td><td class="num">3.4 s</td><td class="num">5.1 s</td></tr>
+        <tr><td class="num">32 MB</td><td class="num">21</td><td class="num">3.8 s</td><td class="num">9.5 s</td></tr>
+        <tr><td class="num">64 MB</td><td class="num">41</td><td class="num">3.9 s</td><td class="num">14.5 s</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="col">Re-replication after a chunk server dies for good: detection is the 4-second heartbeat timeout;
+    copying then brings every affected chunk back to three replicas.</p>
+
+  <h3>Throughput</h3>
+  <figure>
+    <div class="fig scroll">
+      <p class="panel-title">Acknowledged appends per second, 1 KiB records</p>
+      <div class="legend" aria-hidden="true">
+        <span><i style="background:var(--s1)"></i>full (F_FULLFSYNC)</span>
+        <span><i style="background:var(--s2)"></i>fsync</span>
+        <span><i style="background:var(--s3)"></i>none</span>
+      </div>
+      <svg viewBox="0 0 660 290" role="img" aria-label="Throughput rises with clients: fsync reaches 4,169 appends per second at 32 clients, none 6,099, and full only 48 because every disk flush goes through one drive cache." style="min-width:520px">
+        <line x1="70" y1="20" x2="560" y2="20" class="c-grid"/>
+        <line x1="70" y1="96.7" x2="560" y2="96.7" class="c-grid"/>
+        <line x1="70" y1="173.3" x2="560" y2="173.3" class="c-grid"/>
+        <line x1="70" y1="250" x2="560" y2="250" class="c-axis"/>
+        <text x="62" y="24" text-anchor="end" class="c-tick">10,000</text>
+        <text x="62" y="100.7" text-anchor="end" class="c-tick">1,000</text>
+        <text x="62" y="177.3" text-anchor="end" class="c-tick">100</text>
+        <text x="62" y="254" text-anchor="end" class="c-tick">10</text>
+        <text x="70" y="270" text-anchor="middle" class="c-tick">1</text>
+        <text x="168" y="270" text-anchor="middle" class="c-tick">2</text>
+        <text x="266" y="270" text-anchor="middle" class="c-tick">4</text>
+        <text x="364" y="270" text-anchor="middle" class="c-tick">8</text>
+        <text x="462" y="270" text-anchor="middle" class="c-tick">16</text>
+        <text x="560" y="270" text-anchor="middle" class="c-tick">32</text>
+        <text x="315" y="287" text-anchor="middle" class="c-tick">concurrent clients (log scale on both axes)</text>
+        <polyline points="70,241.3 168,241.3 266,226.9 364,214.6 462,204.7 560,197.8" class="c-line s1"/>
+        <polyline points="70,137.8 168,109.4 266,88.0 364,73.8 462,58.3 560,49.1" class="c-line s2"/>
+        <polyline points="70,136.5 168,104.9 266,79.4 364,58.9 462,47.3 560,36.5" class="c-line s3"/>
+        <g class="c-dots s1">
+          <circle cx="70" cy="241.3" r="4"><title>full, 1 client: 13 appends/s</title></circle>
+          <circle cx="168" cy="241.3" r="4"><title>full, 2 clients: 13 appends/s</title></circle>
+          <circle cx="266" cy="226.9" r="4"><title>full, 4 clients: 20 appends/s</title></circle>
+          <circle cx="364" cy="214.6" r="4"><title>full, 8 clients: 29 appends/s</title></circle>
+          <circle cx="462" cy="204.7" r="4"><title>full, 16 clients: 39 appends/s</title></circle>
+          <circle cx="560" cy="197.8" r="4"><title>full, 32 clients: 48 appends/s</title></circle>
+        </g>
+        <g class="c-dots s2">
+          <circle cx="70" cy="137.8" r="4"><title>fsync, 1 client: 291 appends/s</title></circle>
+          <circle cx="168" cy="109.4" r="4"><title>fsync, 2 clients: 682 appends/s</title></circle>
+          <circle cx="266" cy="88.0" r="4"><title>fsync, 4 clients: 1,298 appends/s</title></circle>
+          <circle cx="364" cy="73.8" r="4"><title>fsync, 8 clients: 1,988 appends/s</title></circle>
+          <circle cx="462" cy="58.3" r="4"><title>fsync, 16 clients: 3,164 appends/s</title></circle>
+          <circle cx="560" cy="49.1" r="4"><title>fsync, 32 clients: 4,169 appends/s</title></circle>
+        </g>
+        <g class="c-dots s3">
+          <circle cx="70" cy="136.5" r="4"><title>none, 1 client: 302 appends/s</title></circle>
+          <circle cx="168" cy="104.9" r="4"><title>none, 2 clients: 781 appends/s</title></circle>
+          <circle cx="266" cy="79.4" r="4"><title>none, 4 clients: 1,678 appends/s</title></circle>
+          <circle cx="364" cy="58.9" r="4"><title>none, 8 clients: 3,105 appends/s</title></circle>
+          <circle cx="462" cy="47.3" r="4"><title>none, 16 clients: 4,402 appends/s</title></circle>
+          <circle cx="560" cy="36.5" r="4"><title>none, 32 clients: 6,099 appends/s</title></circle>
+        </g>
+        <text x="570" y="33" class="c-end">none 6,099/s</text>
+        <text x="570" y="54" class="c-end">fsync 4,169/s</text>
+        <text x="570" y="201.8" class="c-end">full 48/s</text>
+      </svg>
+    </div>
+    <figcaption>"full" flushes the drive cache on every sync (survives power loss); on this laptop all eight
+      servers share one drive, so it allows only a few dozen appends per second. "fsync" survives process and
+      operating-system crashes and is what the crash experiments used. Hover over a point for its value.</figcaption>
+  </figure>
+  <div class="tbl">
+    <table>
+      <thead><tr><th class="num">Clients</th><th class="num">Median latency</th><th class="num">p99</th><th class="num">Prepare (Raft)</th><th class="num">Write (3 replicas)</th><th class="num">Commit (Raft)</th></tr></thead>
+      <tbody>
+        <tr><td class="num">1</td><td class="num">3.4 ms</td><td class="num">4.7 ms</td><td class="num">0.6 ms</td><td class="num">2.1 ms</td><td class="num">0.6 ms</td></tr>
+        <tr><td class="num">8</td><td class="num">3.8 ms</td><td class="num">4.9 ms</td><td class="num">0.9 ms</td><td class="num">2.0 ms</td><td class="num">1.0 ms</td></tr>
+        <tr><td class="num">32</td><td class="num">7.1 ms</td><td class="num">15.6 ms</td><td class="num">2.3 ms</td><td class="num">2.8 ms</td><td class="num">2.3 ms</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="col">Where an append's time goes, with fsync durability. The two Raft steps are the price of putting
+    the request table on the append path; turning deduplication off did not make appends faster, so the lookup
+    itself costs nothing measurable.</p>
+</section>
+
+<section id="viva">
+  <span class="sec-num">11</span>
+  <h2>Questions the professor may ask</h2>
+  <p class="col">Short answers you can say out loud. Open a question to see the answer.</p>
+  <div class="qa col">
+    <details>
+      <summary>What exactly do you mean by "exactly once"?</summary>
+      <p>Every append the client was told succeeded is stored exactly once, at the offset it was told. An append
+        the client never heard back about is stored once or not at all, never twice. Duplicates are prevented by
+        the request table; losses are prevented by the client retrying until it gets an answer. Together that
+        gives exactly once for every request the client keeps retrying.</p>
+    </details>
+    <details>
+      <summary>Why is the request ID assigned by the client, before sending?</summary>
+      <p>If the server assigned the ID, a retry after a lost reply would look like a brand new request and get a
+        new ID, so nobody could recognise it as a duplicate. The client assigns the ID and writes it to its own
+        disk first, so even a client that crashes and restarts retries with the same ID.</p>
+    </details>
+    <details>
+      <summary>Why does the request table have to be replicated with Raft?</summary>
+      <p>Because the dangerous moment is a master crash. If the table lived only in the leader's memory, the new
+        leader would not know that ID 7 was already committed, and the retry would write it again. With Raft,
+        every committed entry is on a majority of masters, and Raft guarantees any new leader has all committed
+        entries.</p>
+    </details>
+    <details>
+      <summary>When is an append acknowledged, and why both conditions?</summary>
+      <p>When the record is on disk on all three replicas, and its COMMITTED status is in the Raft log of at least
+        two of the three masters. The first condition means the data survives up to two chunk server failures and
+        any replica can serve it. The second means every future leader knows the request finished, so a retry is
+        answered instead of re-executed.</p>
+    </details>
+    <details>
+      <summary>Walk me through a master crash during an append.</summary>
+      <p>Take the worst case: the leader commits ID 7 and crashes before replying (crash point M4). Within about a
+        second a follower wins the Raft election. It first waits on a Raft barrier so all committed entries are
+        applied. The client's commit call failed, so it does not know the outcome and retries the whole append
+        with ID 7. The new leader finds ID 7 COMMITTED at chunk 4, offset 168, and returns that. Nothing is
+        written again. The demo shows exactly this.</p>
+    </details>
+    <details>
+      <summary>What happens if the crash is between the metadata update and the chunk update?</summary>
+      <p>Two directions. Metadata first (M2, C4): the range is reserved as PENDING but no chunk has the data; a
+        retry gets the same reservation back and writes it, or, if the client is gone, recovery aborts it and
+        pads it. Chunks first (M3, C3): all replicas have the record but the metadata still says PENDING; a retry
+        rewrites it (a no-op, writes are idempotent) and commits, or recovery sees it on every replica and rolls
+        it forward.</p>
+    </details>
+    <details>
+      <summary>Why does the master choose the offset? GFS lets the primary choose.</summary>
+      <p>So the reservation is in the replicated metadata before any byte is written. A retry then always targets
+        the same bytes, recovery knows exactly which range to check, and padding can fence exactly the aborted
+        bytes. The cost is that the master is on every append's path: two Raft commits per append, about 1 to 2
+        milliseconds each under load because Raft batches concurrent commits.</p>
+    </details>
+    <details>
+      <summary>What is padding for? Why not just forget an aborted range?</summary>
+      <p>Two reasons. Readers must be able to skip the range, and a padding record has a header that says "skip
+        me". More importantly, padding is a fence: a chunk server rejects any write into a padded range. Without
+        it, a write that was delayed in the network could land after the abort, and since the retry already
+        stored the record elsewhere, that would be a duplicate.</p>
+    </details>
+    <details>
+      <summary>Can the client's commit and recovery's abort both succeed?</summary>
+      <p>No. Both are Raft commands with a condition: they apply only if the attempt is still PENDING. Raft puts
+        them in one order in the log, so whichever comes second sees COMMITTED or ABORTED and does nothing. If the
+        client loses, it gets ABORTED and makes a new attempt.</p>
+    </details>
+    <details>
+      <summary>What if the old leader is still alive, cut off from the others, and still thinks it is leader?</summary>
+      <p>It cannot commit anything, because a Raft commit needs a majority. It steps down after its leader lease
+        times out (250 ms without contact). Anything it reads from its own state is committed data, so it can never
+        give a wrong answer, only a failure, and the client then tries another master. Our random-fault test
+        partitions the leader this way.</p>
+    </details>
+    <details>
+      <summary>Why does a new leader wait on a "barrier" before serving?</summary>
+      <p>A follower's log can contain entries that are committed but not yet applied to its state machine. If it
+        answered a retry before applying them, it could miss the COMMITTED entry for that request ID. The barrier
+        makes it apply everything first.</p>
+    </details>
+    <details>
+      <summary>Leases: could two chunk servers act as primary at the same time?</summary>
+      <p>For a short time after failover, yes, and it is harmless here. In GFS the primary chooses offsets, so two
+        primaries would be dangerous. Here the master chooses offsets, reservations never overlap, and writes are
+        idempotent per attempt, so two primaries could only ever write identical bytes to the same range.</p>
+    </details>
+    <details>
+      <summary>What happens when a chunk server dies?</summary>
+      <p>Writes to it fail, and the master marks it dead: immediately when a request to it fails, otherwise after 4
+        seconds without heartbeats. Unfinished appends on its chunks are aborted and padded on the surviving
+        replicas. Its chunks are sealed, so new appends go to fresh chunks on healthy servers. Once a sealed chunk
+        has no unfinished ranges, the master copies it to another server to get back to three copies.</p>
+    </details>
+    <details>
+      <summary>Which crashes does the request table protect against, and which are handled by fencing?</summary>
+      <p>The request table matters when the record really was committed or fully written but the client did not
+        hear about it: M4, C2 and C3. With deduplication off, those crashes produced duplicates in our baseline.
+        When a write fails part-way (P1, P2, S1), recovery aborts the attempt and pads it before the retry writes a
+        new one, so fencing alone prevents a duplicate. That is why P2 showed no duplicates even with
+        deduplication off.</p>
+    </details>
+    <details>
+      <summary>How did you test it, and how do you know the tests mean something?</summary>
+      <p>Crash points are compiled into the code and kill the process with SIGKILL, like a real crash. Each of the
+        twelve points ran 100 trials with real processes, and a random-fault run mixed kills, pauses, network
+        partitions and client crashes under load. The verifier does not trust the master: it reads raw bytes from
+        every replica and checks them against the clients' own logs. And we checked that it does catch
+        problems: with deduplication switched off it reports the duplicates. The key requirement is also an
+        automated test (<code>go test ./internal/lab</code>, about 10 seconds): it starts a real cluster, crashes the
+        leader at M4, and checks the retry is stored exactly once, and twice when deduplication is off.</p>
+    </details>
+    <details>
+      <summary>Did you run it only on one laptop, or also in containers?</summary>
+      <p>Both. All the large experiments ran the servers as separate processes on one laptop, where every crash is a
+        real process kill. We also deployed the same binary with Docker Compose, every server in its own container
+        with its own disk and network address, and ran a fault test there: the leader container killed, crash point
+        M4, a leader disconnected from the network, chunk servers paused and killed. All six invariants passed. The
+        Docker run also found a real harness bug: a program running as process 1 in a container cannot kill
+        itself with SIGKILL, so we fixed the crash points to exit directly.</p>
+    </details>
+    <details>
+      <summary>Did you check for concurrency bugs?</summary>
+      <p>Yes. Every component handles many requests in parallel, so we ran the whole test suite, including an
+        in-process cluster test with a leader failover in the middle, under Go's race detector. It watches every
+        memory access and reports two threads touching the same data without a lock. It found no data races.</p>
+    </details>
+    <details>
+      <summary>Why did you use a Raft library instead of writing Raft?</summary>
+      <p>The project is about deduplication and recovery, not about consensus itself. hashicorp/raft is the
+        library behind Consul and Nomad, so the consensus layer is not a source of bugs. We wrote everything on
+        top: the state machine, its snapshots, the request table, the append protocol, recovery,
+        re-replication and all the testing.</p>
+    </details>
+    <details>
+      <summary>Does the request table grow forever?</summary>
+      <p>No. Each prepare carries the client's "acknowledged through" number: every request up to it is
+        acknowledged and logged on the client, so it will never be retried. The masters delete finished entries
+        at or below that number.</p>
+    </details>
+    <details>
+      <summary>What are the limits of the design?</summary>
+      <p>One leader handles all metadata requests, as in GFS. The master set is fixed at three. If two masters are
+        down the system stops accepting appends, but it never gives a wrong answer. If all three replicas of a
+        chunk are down, that chunk is unavailable until one returns. All our measurements ran on one machine, so
+        the latencies are lower than on a real network and disk flushes are more expensive.</p>
+    </details>
+  </div>
+</section>
+
+<footer class="col">Built in Go with gRPC and hashicorp/raft. Every number on this page comes from the
+  project's own experiment runs on a single Mac, where all eight servers share one disk.</footer>
+</main>
+</div>
+
+<script>
+window.GFS_CRASH_RESULTS = {
+  M1: "Tested 100 times: the crash fired every time and all 100 trials passed verification (4,000 acknowledged appends).",
+  M2: "Tested 100 times: the crash fired every time and all 100 trials passed verification.",
+  M3: "Tested 100 times: the crash fired every time and all 100 trials passed verification.",
+  M4: "Tested 100 times: all 100 passed; 214 retries were answered from the request table. With deduplication off, all 30 trials stored duplicates (75 in total).",
+  R1: "Tested 100 times: all 100 passed; 298 aborted ranges were padded, some of them by the next leader.",
+  P1: "Fired in 80 of 100 trials (only when the armed server was acting as primary); all 100 passed; 320 ranges aborted and padded.",
+  P2: "Fired in 77 of 100 trials; all 100 passed. Even with deduplication off it produced no duplicates, because recovery pads the first copy before the retry writes.",
+  S1: "Fired in 96 of 100 trials; all 100 passed; 454 ranges aborted and padded, torn records included.",
+  C1: "Tested 100 times: the crash fired every time and all 100 trials passed verification.",
+  C2: "Tested 100 times: all 100 passed; 180 retries were answered from the request table. With deduplication off: 75 duplicates in 30 trials.",
+  C3: "Tested 100 times: all 100 passed; 154 retries were answered from the request table. With deduplication off: 103 duplicates in 30 trials.",
+  C4: "Tested 100 times: the crash fired every time and all 100 trials passed verification."
+};
+</script>
+<script type="text/plain" id="src-1">
+// internal/client/client.go: the start of appendSeq
+length := uint32(record.HeaderSize + len(payload))
+crc := record.Checksum(payload)
+res := &AppendResult{Seq: seq, ReqID: record.ReqID(c.hex, seq)}
+if logIntent {
+	sum := sha256.Sum256(payload)
+	if err := c.log.Append(LogEntry{T: TypeIntent, Seq: seq, Req: res.ReqID, Path: path, Len: length,
+		CRC: crc, SHA: hex.EncodeToString(sum[:]), TS: time.Now().UnixMilli()}); err != nil {
+		return nil, err
+	}
+}
+failpoint.Inject("C1") // intent logged, nothing sent
+
+// internal/client/reqlog.go
+func (l *ReqLog) Append(e LogEntry) error {
+	b, err := json.Marshal(e)
+	if err != nil {
+		return err
+	}
+	b = append(b, '\n')
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if _, err := l.f.Write(b); err != nil {
+		return err
+	}
+	return l.mode.Sync(l.f) // fsync: the line is on disk before we return
+}
+</script>
+<script type="text/plain" id="src-2">
+for ctx.Err() == nil {
+	// 1. Prepare: dedup lookup or reservation.
+	var prep *pb.PrepareResponse
+	err := c.callMaster(ctx, func(ctx context.Context, m pb.MasterClient) (pb.Code, string, error) {
+		r, err := m.PrepareAppend(ctx, &pb.PrepareRequest{ClientId: c.hex, Seq: seq, Path: path,
+			Length: length, Crc: crc, AckedThrough: c.ackedThroughNow(),
+			WriteFailed: writeFailed, FailedAttempt: failedAttempt, LeaseRejected: leaseRejected})
+		…
+	})
+	…
+	if prep.Committed {
+		res.Dedup = true
+		return c.ack(res, prep.Chunk, prep.Offset)
+	}
+	res.Attempts++
+	writeFailed, leaseRejected = false, false
+	failpoint.Inject("C4") // range reserved, data not written
+
+	// 2. Write the record to the primary, which forwards to secondaries.
+	rec := record.EncodeData(c.id, seq, prep.Attempt, payload)
+	code, err := c.write(ctx, prep, rec)
+	if err != nil || code != pb.Code_OK {
+		if code == pb.Code_NOT_PRIMARY {
+			leaseRejected = true
+			continue
+		}
+		writeFailed, failedAttempt = true, prep.Attempt
+		bo.wait(ctx)
+		continue
+	}
+	failpoint.Inject("C3") // data on every replica, metadata still PENDING
+
+	// 3. Commit through the master. If the reply is lost (the leader
+	// crashed, crash point M4) the outcome is unknown, so the client
+	// retries the whole append with the same request ID; the new
+	// leader's dedup table answers with the original result.
+	var cr *pb.CommitResponse
+	err = c.callMasterOpts(ctx, true, func(ctx context.Context, m pb.MasterClient) (pb.Code, string, error) {
+		r, err := m.CommitAppend(ctx, &pb.CommitRequest{ClientId: c.hex, Seq: seq,
+			Chunk: prep.Chunk, Offset: prep.Offset, Attempt: prep.Attempt})
+		…
+	})
+	if err != nil {
+		bo.wait(ctx) // outcome unknown: the next prepare will tell us
+		continue
+	}
+	switch cr.Code {
+	case pb.Code_OK:
+		return c.ack(res, prep.Chunk, prep.Offset)
+	case pb.Code_ABORTED:
+		continue // recovery aborted this attempt; prepare a new one
+	default:
+		bo.wait(ctx)
+	}
+}
+
+func (c *Client) ack(res *AppendResult, chunk, offset uint64) (*AppendResult, error) {
+	failpoint.Inject("C2") // acknowledged, but not yet in the client's log
+	…
+	if err := c.log.Append(LogEntry{T: TypeAcked, Seq: res.Seq, Req: res.ReqID, Chunk: chunk, Offset: &off, …}); err != nil {
+		return nil, err
+	}
+	…
+}
+</script>
+<script type="text/plain" id="src-3">
+func (m *Master) PrepareAppend(ctx context.Context, r *pb.PrepareRequest) (*pb.PrepareResponse, error) {
+	if !m.isReady() {
+		return &pb.PrepareResponse{Code: pb.Code_NOT_LEADER, LeaderHint: m.leaderHint()}, nil
+	}
+	if r.WriteFailed {
+		… // resolve the failed attempt first: m.reconcileRange(ctx, key, "retry")
+	}
+
+	var res *Result
+	if !m.cfg.NoDedup {
+		// Fast path: the request is already known. Reading the state machine
+		// is safe here because it only ever contains committed entries.
+		m.fsm.Read(func(s *State) {
+			e := s.entry(r.ClientId, r.Seq)
+			…
+			switch e.Status {
+			case EntryCommitted:
+				res = reservation(e, s.Chunks[e.Chunk], nil, true, false)
+			case EntryPending:
+				ch := s.Chunks[e.Chunk]
+				res = reservation(e, ch, ch.find(e.Offset), false, false)
+			}
+		})
+	}
+	if res == nil {
+		c := &Command{
+			Op: OpPrepare, Path: r.Path, ClientID: r.ClientId, Seq: r.Seq,
+			Length: r.Length, CRC: r.Crc, AckedThrough: r.AckedThrough,
+			ChunkSize: m.cfg.ChunkSize, NoDedup: m.cfg.NoDedup,
+			NewReplicas: m.placement(m.cfg.Replication),
+			SealHandle:  m.unhealthyTail(r.Path),
+		}
+		failpoint.Inject("M1") // crash before the reservation is committed
+		var err error
+		res, err = m.apply(c)
+		if err != nil {
+			return &pb.PrepareResponse{Code: errCode(err), LeaderHint: m.leaderHint()}, nil
+		}
+		…
+		if res.New {
+			failpoint.Inject("M2") // crash after PENDING is committed, before replying
+		}
+	}
+	if res.Committed {
+		m.count("dedup_hit")
+		return &pb.PrepareResponse{Code: pb.Code_OK, Committed: true, Chunk: res.Chunk, Offset: res.Offset, Attempt: res.Attempt}, nil
+	}
+	…
+	primary, secondaries, err := m.ensureLease(ctx, res.Chunk, res.Version, res.Replicas)
+	…
+	return &pb.PrepareResponse{
+		Code: pb.Code_OK, Chunk: res.Chunk, Offset: res.Offset, Attempt: res.Attempt,
+		Version: res.Version, Primary: primary, Secondaries: secondaries,
+	}, nil
+}
+</script>
+<script type="text/plain" id="src-4">
+func (s *State) applyPrepare(c *Command) *Result {
+	f := s.Files[c.Path]
+	if f == nil {
+		return &Result{Code: pb.Code_NOT_FOUND}
+	}
+	sess := s.session(c.ClientID)
+	sess.gc(c.AckedThrough)
+	e := sess.Entries[c.Seq]
+	if e == nil && c.Seq <= sess.AckedThrough {
+		return &Result{Code: pb.Code_STALE}
+	}
+	if e != nil {
+		if e.Path != c.Path || e.Length != c.Length || e.CRC != c.CRC {
+			return &Result{Code: pb.Code_MISMATCH, Detail: "request id reused with different data"}
+		}
+		if !c.NoDedup {
+			switch e.Status {
+			case EntryCommitted:
+				return reservation(e, s.Chunks[e.Chunk], nil, true, false)
+			case EntryPending:
+				ch := s.Chunks[e.Chunk]
+				return reservation(e, ch, ch.find(e.Offset), false, false)
+			}
+		}
+		// Aborted (or deduplication disabled): make a new attempt.
+	}
+	… // take the file's last chunk; if the record does not fit, seal it
+	  // and open a new chunk on the replicas in c.NewReplicas
+	if e == nil {
+		e = &Entry{Path: c.Path, Length: c.Length, CRC: c.CRC}
+		sess.Entries[c.Seq] = e
+	}
+	e.Attempt++
+	e.Status = EntryPending
+	e.Chunk = ch.Handle
+	e.Offset = ch.Tail
+	e.CreatedAt = c.Now
+	r := &Range{
+		Offset: ch.Tail, Length: c.Length, ClientID: c.ClientID, Seq: c.Seq,
+		Attempt: e.Attempt, CRC: c.CRC, State: RangePending,
+		Replicas: append([]string(nil), ch.Replicas...), Version: ch.Version, CreatedAt: c.Now,
+	}
+	ch.Open = append(ch.Open, r)
+	ch.Tail += uint64(c.Length)
+	return reservation(e, ch, r, false, true)
+}
+</script>
+<script type="text/plain" id="src-5">
+// internal/master/server.go
+func (m *Master) CommitAppend(_ context.Context, r *pb.CommitRequest) (*pb.CommitResponse, error) {
+	if !m.isReady() {
+		return &pb.CommitResponse{Code: pb.Code_NOT_LEADER, LeaderHint: m.leaderHint()}, nil
+	}
+	failpoint.Inject("M3") // chunk data written, metadata not yet committed
+	res, err := m.apply(&Command{Op: OpCommit, ClientID: r.ClientId, Seq: r.Seq,
+		Chunk: r.Chunk, Offset: r.Offset, Attempt: r.Attempt, By: "client"})
+	if err != nil {
+		return &pb.CommitResponse{Code: errCode(err), LeaderHint: m.leaderHint()}, nil
+	}
+	if res.Code == pb.Code_OK {
+		m.count("commit")
+		failpoint.Inject("M4") // committed, but the client never hears about it
+	}
+	return &pb.CommitResponse{Code: res.Code, Detail: res.Detail}, nil
+}
+
+// internal/master/fsm.go: runs on every master when the commit is applied
+func (s *State) applyCommit(c *Command) *Result {
+	ch := s.Chunks[c.Chunk]
+	…
+	r := ch.find(c.Offset)
+	…
+	if !sameRequest(r, c) {
+		return &Result{Code: pb.Code_ABORTED, Detail: "range belongs to another attempt"}
+	}
+	switch r.State {
+	case RangeCommitted:
+		return &Result{Code: pb.Code_OK}
+	case RangeAborted, RangePadded:
+		return &Result{Code: pb.Code_ABORTED}
+	}
+	r.State = RangeCommitted
+	r.ResolvedBy = c.By
+	if e := s.entry(c.ClientID, c.Seq); e != nil && e.Attempt == r.Attempt {
+		e.Status = EntryCommitted
+		e.CommittedAt = c.Now
+	}
+	ch.compact()
+	return &Result{Code: pb.Code_OK}
+}
+</script>
+<script type="text/plain" id="src-6">
+// internal/chunkserver/server.go
+func (s *Server) Write(ctx context.Context, r *pb.WriteRequest) (*pb.WriteResponse, error) {
+	hdr, _, err := record.Decode(r.Record)
+	if err != nil || int(hdr.Length) != len(r.Record) || hdr.Kind != record.KindData {
+		return &pb.WriteResponse{Code: pb.Code_BAD_RECORD, Detail: fmt.Sprint(err)}, nil
+	}
+	if r.Primary && !s.hasLease(r.Chunk) {
+		return &pb.WriteResponse{Code: pb.Code_NOT_PRIMARY}, nil
+	}
+	torn := !r.Primary && failpoint.Active("S1")
+	code, err := s.store.WriteRecord(r.Chunk, r.Version, r.Offset, r.Record, hdr, torn)
+	if err != nil || code != pb.Code_OK {
+		return &pb.WriteResponse{Code: code, Detail: fmt.Sprint(err)}, nil
+	}
+	if !r.Primary {
+		return &pb.WriteResponse{Code: pb.Code_OK}, nil
+	}
+	failpoint.Inject("P1") // written locally, not yet forwarded
+	… // forward the same record to every secondary in parallel; all must answer OK
+	failpoint.Inject("P2") // durable on every replica, client not yet told
+	return &pb.WriteResponse{Code: pb.Code_OK}, nil
+}
+
+// internal/chunkserver/store.go
+func (s *Store) WriteRecord(h, version, off uint64, rec []byte, hdr record.Header, tornCrash bool) (pb.Code, error) {
+	c, err := s.open(h, version)
+	…
+	unlock := c.ranges.Lock(off)
+	defer unlock()
+
+	c.mu.Lock()
+	e, exists := c.idx[off]
+	c.mu.Unlock()
+	if exists {
+		switch {
+		case e.Kind == record.KindPad:
+			return pb.Code_FENCED, nil
+		case e.ReqID == hdr.ReqID() && e.Attempt == hdr.Attempt && e.CRC == hdr.CRC && e.Length == hdr.Length:
+			return pb.Code_OK, nil
+		default:
+			return pb.Code_CONFLICT, nil
+		}
+	}
+	if tornCrash {
+		c.f.WriteAt(rec[:len(rec)/2], int64(off))
+		c.f.Sync()
+		failpoint.Crash("S1")
+	}
+	if _, err := c.f.WriteAt(rec, int64(off)); err != nil {
+		return pb.Code_INTERNAL, err
+	}
+	if err := s.sync(c.f); err != nil {
+		return pb.Code_INTERNAL, err
+	}
+	err = s.journal(c, off, idxEntry{Kind: record.KindData, ReqID: hdr.ReqID(), Attempt: hdr.Attempt, Length: hdr.Length, CRC: hdr.CRC})
+	…
+	return pb.Code_OK, nil
+}
+</script>
+<script type="text/plain" id="src-7">
+func (m *Master) reconcileLocked(ctx context.Context, k rangeKey, by string) {
+	… // copy the range r and the chunk's current replicas from the state machine
+	if !found || r.State.resolved() {
+		return
+	}
+	reqID := record.ReqID(r.ClientID, r.Seq)
+
+	if r.State == RangePending {
+		// Ask every replica of the reservation, in parallel.
+		for i, id := range r.Replicas {
+			go func(i int, id string) {
+				…
+				q, err := cl.QueryRange(cctx, &pb.QueryRangeRequest{Chunk: k.Chunk, Offset: k.Offset})
+				if err != nil {
+					m.suspect(id)
+				}
+				answers[i].ok = err == nil && q.Code == pb.Code_OK &&
+					q.State == pb.QueryRangeResponse_RECORD && q.Valid &&
+					q.ReqId == reqID && q.Attempt == r.Attempt && q.Crc == r.CRC && q.Length == r.Length
+			}(i, id)
+		}
+		… // wait for all answers; all = every answer ok
+		if all {
+			res, err := m.apply(&Command{Op: OpCommit, ClientID: r.ClientID, Seq: r.Seq,
+				Chunk: k.Chunk, Offset: k.Offset, Attempt: r.Attempt, By: by + "-rollforward"})
+			…
+			return
+		}
+		res, err := m.apply(&Command{Op: OpAbort, ClientID: r.ClientID, Seq: r.Seq,
+			Chunk: k.Chunk, Offset: k.Offset, Attempt: r.Attempt, By: by})
+		if err != nil || res.Code != pb.Code_ABORTED {
+			return // lost leadership, or it was committed meanwhile
+		}
+		failpoint.Inject("R1") // abort committed, padding not yet written
+	}
+
+	// The range is ABORTED: pad it on every current replica, in parallel.
+	for i, id := range current {
+		go func(i int, id string) {
+			…
+			p, err := cl.WritePad(cctx, &pb.PadRequest{Chunk: k.Chunk, Version: r.Version, Offset: k.Offset,
+				Length: r.Length, ReqId: reqID, Attempt: r.Attempt})
+			…
+		}(i, id)
+	}
+	… // failed = the replicas that could not be padded
+	if len(failed) == len(current) {
+		return // nobody reachable; try again later
+	}
+	res, err := m.apply(&Command{Op: OpPadded, Chunk: k.Chunk, Offset: k.Offset, Remove: failed})
+	…
+}
+</script>
+<script type="text/plain" id="src-8">
+func (m *Master) watchLeadership(notify <-chan bool) {
+	for isLeader := range notify {
+		… // any change of role: not ready until proven otherwise
+		if !isLeader {
+			continue
+		}
+		go func() {
+			if err := m.raft.Barrier(10 * time.Second).Error(); err != nil {
+				m.log.Printf("barrier failed: %v", err)
+				return
+			}
+			m.mu.Lock()
+			…
+			m.ready = true
+			m.leaderSince = time.Now()
+			m.leases = map[uint64]lease{}
+			m.copying = map[uint64]string{}
+			// Give every known chunk server a fresh grace period.
+			…
+			m.mu.Unlock()
+			go m.reconcileLoop(gen)
+			go m.maintenanceLoop(gen)
+		}()
+	}
+}
+
+// apply proposes a command through Raft and waits until it is committed by a
+// majority and applied locally.
+func (m *Master) apply(c *Command) (*Result, error) {
+	if c.Now == 0 {
+		c.Now = time.Now().UnixMilli()
+	}
+	data, err := json.Marshal(c)
+	…
+	f := m.raft.Apply(data, 5*time.Second)
+	if err := f.Error(); err != nil {
+		return nil, err
+	}
+	res, ok := f.Response().(*Result)
+	…
+	return res, nil
+}
+</script>
+<script type="text/plain" id="src-9">
+// Inject crashes the process if the failpoint is armed.
+func Inject(name string) {
+	if Active(name) {
+		Crash(name)
+	}
+}
+
+// Crash kills the current process immediately with SIGKILL.
+func Crash(name string) {
+	fmt.Fprintf(os.Stderr, "%s FAILPOINT %s: crashing (SIGKILL)\n", time.Now().Format("15:04:05.000"), name)
+	_ = syscall.Kill(os.Getpid(), syscall.SIGKILL)
+	// Process 1 in a container ignores signals it sends itself, so the kill
+	// above may do nothing there. Exit just as abruptly instead: os.Exit runs
+	// no deferred functions and flushes nothing.
+	os.Exit(137)
+}
+</script>
+<script type="text/plain" id="src-10">
+// Raw chunk contents from every replica.
+for _, h := range handles {
+	ch := st.Chunks[h]
+	…
+	for _, id := range ch.Replicas {
+		data, err := client.ReadRange(ctx, pool, srv.Addr, h, 0, ch.Readable)
+		…
+		if _, err := record.ParseAll(data, 0); err != nil {
+			rep.violate("I4", "chunk %d replica %s does not parse: %v", h, id, err)
+			continue
+		}
+		…
+		if sha256.Sum256(data) != sha256.Sum256(first) {
+			rep.violate("I4", "chunk %d replicas %s and %s differ", h, firstFrom, id)
+		}
+	}
+	recs, _ := record.ParseAll(first, 0)
+	for _, r := range recs {
+		if r.Kind == record.KindPad {
+			rep.Pads++
+			continue
+		}
+		occ[r.ReqID()] = append(occ[r.ReqID()], occurrence{path: ch.Path, chunk: h, offset: r.Offset, …})
+	}
+}
+
+// Compare with every client's log.
+for req, in := range intents {
+	found := occ[req]
+	if in.acked != nil {
+		switch {
+		case len(found) == 0:
+			rep.violate("I1", "acknowledged %s is missing", req)
+		case len(found) > 1:
+			rep.violate("I1", "acknowledged %s is stored %d times", req, len(found))
+		case len(found) == 1 && in.acked.Offset != nil && (found[0].chunk != in.acked.Chunk || found[0].offset != *in.acked.Offset):
+			rep.violate("I1", "acknowledged %s at chunk %d @%d but stored at chunk %d @%d", …)
+		}
+	}
+	…
+}
+for _, req := range reqs {
+	found := occ[req]
+	if len(found) > 1 {
+		rep.violate("I2", "%s stored %d times (%s)", req, len(found), …)
+	}
+	in, ok := intents[req]
+	for _, o := range found {
+		switch {
+		case !ok:
+			rep.violate("I3", "record %s at chunk %d @%d has no client intent", req, o.chunk, o.offset)
+		case o.sha != in.sha || o.path != in.path || o.length != in.len:
+			rep.violate("I3", "record %s at chunk %d @%d does not match its intent", req, o.chunk, o.offset)
+		}
+	}
+}
+</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+<script>
+(function () {
+  // ------------------------------------------------------ code pieces
+  document.querySelectorAll("code[data-src]").forEach(function (el) {
+    var src = document.getElementById(el.getAttribute("data-src"));
+    if (!src) return;
+    el.textContent = src.textContent.replace(/^\n+/, "").replace(/\s+$/, "");
+    if (window.hljs) {
+      try { window.hljs.highlightElement(el); } catch (e) { /* plain text is fine */ }
+    }
+  });
+
+  // ---------------------------------------------------------- stepper
+  var steps = [
+    { title: "0. The client writes down its intent",
+      text: "Before anything is sent, the client appends an intent line for request 7 (path, length, checksum, SHA-256 of the payload) to its log and fsyncs it. From now on every retry uses ID 7.",
+      client: "intent id 7", meta: "nothing yet", chunks: "nothing yet", changed: ["client"], crash: ["C1"] },
+    { title: "1. Prepare: look up the ID, then reserve a range",
+      text: "The leader checks its request table. ID 7 is new, so it reserves the next 168 + len bytes of the file's last chunk and commits \"id 7 PENDING at chunk 4 @168\" through Raft: on disk on two of three masters before it replies.",
+      client: "intent id 7", meta: "id 7 PENDING · chunk 4 @168", chunks: "nothing yet", changed: ["meta"], crash: ["M1", "M2", "C4"] },
+    { title: "2. Write to the primary",
+      text: "The client sends the framed record to cs1, which holds the lease for chunk 4. cs1 checks both checksums, writes the bytes at offset 168, fsyncs them and then journals the entry.",
+      client: "intent id 7", meta: "id 7 PENDING · chunk 4 @168", chunks: "cs1 has it (1 of 3)", changed: ["chunks"], crash: ["P1"] },
+    { title: "3. Forward to the secondaries",
+      text: "cs1 forwards the same record to cs2 and cs3, which store it the same way. cs1 replies OK only when all three have it on disk.",
+      client: "intent id 7", meta: "id 7 PENDING · chunk 4 @168", chunks: "on disk on 3 of 3", changed: ["chunks"], crash: ["S1", "P2", "C3", "M3"] },
+    { title: "4. Commit through Raft",
+      text: "The client asks the leader to commit attempt 1 of ID 7. The leader appends \"id 7 COMMITTED\" through Raft; it applies only if the attempt is still PENDING. When this reply arrives, the append is acknowledged.",
+      client: "intent id 7", meta: "id 7 COMMITTED · chunk 4 @168", chunks: "on disk on 3 of 3", changed: ["meta"], crash: ["M4"] },
+    { title: "5. The client logs the acknowledgement",
+      text: "The client fsyncs an acked line with the chunk and offset. The verifier later checks that exactly this record is at exactly this place.",
+      client: "acked id 7 · chunk 4 @168", meta: "id 7 COMMITTED · chunk 4 @168", chunks: "on disk on 3 of 3", changed: ["client"], crash: ["C2"] }
+  ];
+  var cur = 0;
+  var dots = document.getElementById("dots");
+  steps.forEach(function (s, i) {
+    var b = document.createElement("button");
+    b.type = "button"; b.textContent = i; b.setAttribute("aria-label", "Step " + i);
+    b.addEventListener("click", function () { show(i); });
+    dots.appendChild(b);
+  });
+  function show(i) {
+    cur = i;
+    var s = steps[i];
+    document.querySelectorAll(".seq .msg").forEach(function (g) {
+      var n = +g.getAttribute("data-step");
+      g.classList.toggle("done", n <= i);
+      g.classList.toggle("now", n === i);
+    });
+    dots.querySelectorAll("button").forEach(function (b, k) {
+      if (k === i) b.setAttribute("aria-current", "step"); else b.removeAttribute("aria-current");
+    });
+    document.getElementById("prev").disabled = i === 0;
+    document.getElementById("next").disabled = i === steps.length - 1;
+    var t = document.getElementById("stepText");
+    t.innerHTML = "";
+    var h = document.createElement("h4"); h.textContent = s.title;
+    var p = document.createElement("p"); p.textContent = s.text;
+    t.appendChild(h); t.appendChild(p);
+    [["stClient", "client"], ["stMeta", "meta"], ["stChunks", "chunks"]].forEach(function (pair) {
+      var el = document.getElementById(pair[0]);
+      el.querySelector(".val").textContent = s[pair[1]];
+      el.classList.toggle("changed", s.changed.indexOf(pair[1]) >= 0);
+    });
+    var hint = document.getElementById("crashHint");
+    hint.innerHTML = "";
+    hint.appendChild(document.createTextNode("A crash around this step: "));
+    s.crash.forEach(function (c, k) {
+      var b = document.createElement("button");
+      b.type = "button"; b.textContent = c;
+      b.addEventListener("click", function () {
+        selectCrash(c);
+        document.getElementById("crashes").scrollIntoView({ behavior: "smooth" });
+      });
+      hint.appendChild(b);
+      if (k < s.crash.length - 1) hint.appendChild(document.createTextNode(", "));
+    });
+  }
+  document.getElementById("prev").addEventListener("click", function () { if (cur > 0) show(cur - 1); });
+  document.getElementById("next").addEventListener("click", function () { if (cur < steps.length - 1) show(cur + 1); });
+
+  // ---------------------------------------------------- crash explorer
+  var crashes = [
+    { id: "M1", group: "Master leader", where: "The leader received a prepare and dies before the reservation is committed.",
+      client: ["intent", "mid"], meta: ["nothing", "none"], chunks: ["nothing", "none"],
+      fix: "The client's request times out. It retries with the same ID at the new leader, which has never heard of it and makes a fresh reservation.",
+      outcome: "Stored once" },
+    { id: "M2", group: "Master leader", where: "The reservation is committed (metadata updated) but the leader dies before replying. No chunk has the data.",
+      client: ["intent", "mid"], meta: ["PENDING", "mid"], chunks: ["nothing", "none"],
+      fix: "The retry finds the PENDING entry for its ID and gets the same reservation back, then writes and commits it. If the client never returns, recovery aborts the range and pads it.",
+      outcome: "Stored once" },
+    { id: "M3", group: "Master leader", where: "All three replicas have the record, but the leader dies on receiving the commit, before proposing it.",
+      client: ["intent", "mid"], meta: ["PENDING", "mid"], chunks: ["on 3 replicas", "done"],
+      fix: "The retry gets the same reservation; rewriting it is a no-op because writes are idempotent; the commit succeeds. Or recovery finds the record on every replica and rolls it forward.",
+      outcome: "Stored once" },
+    { id: "M4", group: "Master leader", where: "The commit is in the Raft log of a majority, but the leader dies before telling the client. This is the case the project brief asks about.",
+      client: ["intent", "mid"], meta: ["COMMITTED", "done"], chunks: ["on 3 replicas", "done"],
+      fix: "The client cannot know the append worked, so it retries the whole append with the same ID. The new leader's request table says COMMITTED and returns the original offset. Nothing is written again.",
+      outcome: "Stored once; the retry is answered from the request table" },
+    { id: "R1", group: "Recovery", where: "Recovery committed ABORTED for an abandoned range, and the leader dies before writing the padding.",
+      client: ["intent (client gone)", "mid"], meta: ["ABORTED", "mid"], chunks: ["partial or nothing", "mid"],
+      fix: "The next leader finds the ABORTED range in the replicated metadata and writes the padding. Readers never saw the range; a retry gets a new attempt.",
+      outcome: "Stored once (by the retry) or not at all" },
+    { id: "P1", group: "Chunk servers", where: "The primary wrote the record locally and dies before forwarding it.",
+      client: ["intent", "mid"], meta: ["PENDING", "mid"], chunks: ["primary only", "mid"],
+      fix: "The client's write fails and it says so in its next prepare. The leader asks the replicas, sees the record is not everywhere, aborts the attempt and pads the range. The chunk is sealed and the retry lands on a healthy chunk.",
+      outcome: "Stored once" },
+    { id: "P2", group: "Chunk servers", where: "All three replicas wrote the record, and the primary dies before replying to the client.",
+      client: ["intent", "mid"], meta: ["PENDING", "mid"], chunks: ["on 3 replicas", "done"],
+      fix: "The client reports a failed write. Recovery asks the replicas; the dead primary cannot answer, so the attempt is aborted and padded, and the retry writes a new attempt.",
+      outcome: "Stored once" },
+    { id: "S1", group: "Chunk servers", where: "A secondary dies in the middle of writing: half the record reaches the disk.",
+      client: ["intent", "mid"], meta: ["PENDING", "mid"], chunks: ["torn bytes on one", "mid"],
+      fix: "The torn bytes have no journal entry and fail their checksums, so they never count as a record. Recovery aborts the attempt and pads over them.",
+      outcome: "Stored once" },
+    { id: "C1", group: "Client", where: "The client logged its intent and dies before sending anything.",
+      client: ["intent", "mid"], meta: ["nothing", "none"], chunks: ["nothing", "none"],
+      fix: "The restarted client reads its log, finds the unfinished intent and resumes it with the original ID (the payload is regenerated from the ID).",
+      outcome: "Stored once" },
+    { id: "C2", group: "Client", where: "The append was acknowledged, but the client dies before writing \"acked\" to its log.",
+      client: ["intent (no ack)", "mid"], meta: ["COMMITTED", "done"], chunks: ["on 3 replicas", "done"],
+      fix: "The restarted client sees an unfinished intent and retries it. The request table answers COMMITTED with the original offset, and the client logs the ack.",
+      outcome: "Stored once; the retry is answered from the request table" },
+    { id: "C3", group: "Client", where: "All replicas have the record; the client dies before sending the commit.",
+      client: ["intent", "mid"], meta: ["PENDING", "mid"], chunks: ["on 3 replicas", "done"],
+      fix: "Either the restarted client retries and commits, or recovery finds the record on every replica after 3 s and rolls it forward first. The client then gets COMMITTED from the request table.",
+      outcome: "Stored once" },
+    { id: "C4", group: "Client", where: "The range is reserved, and the client dies before writing any data.",
+      client: ["intent", "mid"], meta: ["PENDING", "mid"], chunks: ["nothing", "none"],
+      fix: "Either the restarted client reuses its reservation, or after 3 s recovery aborts the range and pads it.",
+      outcome: "Stored once" }
+  ];
+  window.GFS_CRASH_RESULTS = window.GFS_CRASH_RESULTS || {};
+  var groupsEl = document.getElementById("groups");
+  var order = ["Master leader", "Recovery", "Chunk servers", "Client"];
+  order.forEach(function (g) {
+    var row = document.createElement("div"); row.className = "group";
+    var lbl = document.createElement("span"); lbl.textContent = g; row.appendChild(lbl);
+    crashes.filter(function (c) { return c.group === g; }).forEach(function (c) {
+      var b = document.createElement("button");
+      b.type = "button"; b.className = "chip"; b.textContent = c.id; b.setAttribute("aria-pressed", "false");
+      b.setAttribute("data-id", c.id);
+      b.addEventListener("click", function () { selectCrash(c.id); });
+      row.appendChild(b);
+    });
+    groupsEl.appendChild(row);
+  });
+  function pill(label, v) {
+    var d = document.createElement("div"); d.className = "pill " + v[1];
+    var l = document.createElement("span"); l.className = "lbl"; l.textContent = label;
+    var val = document.createElement("span"); val.className = "val"; val.textContent = v[0];
+    d.appendChild(l); d.appendChild(val); return d;
+  }
+  function selectCrash(id) {
+    var c = crashes.filter(function (x) { return x.id === id; })[0];
+    groupsEl.querySelectorAll(".chip").forEach(function (b) {
+      b.setAttribute("aria-pressed", b.getAttribute("data-id") === id ? "true" : "false");
+    });
+    var card = document.getElementById("crashCard");
+    card.innerHTML = "";
+    var h = document.createElement("h4"); h.textContent = c.id + " · " + c.group; card.appendChild(h);
+    var w = document.createElement("p"); w.style.margin = "0"; w.textContent = c.where; card.appendChild(w);
+    var sub = document.createElement("span"); sub.className = "result-line"; sub.textContent = "State left behind at the moment of the crash:";
+    card.appendChild(sub);
+    var pills = document.createElement("div"); pills.className = "pills";
+    pills.appendChild(pill("Client log", c.client));
+    pills.appendChild(pill("Master metadata", c.meta));
+    pills.appendChild(pill("Chunk replicas", c.chunks));
+    card.appendChild(pills);
+    var f = document.createElement("p"); f.style.margin = "0";
+    var fb = document.createElement("strong"); fb.textContent = "Recovery: ";
+    f.appendChild(fb); f.appendChild(document.createTextNode(c.fix)); card.appendChild(f);
+    var o = document.createElement("span"); o.className = "outcome"; o.textContent = c.outcome; card.appendChild(o);
+    var r = window.GFS_CRASH_RESULTS[c.id];
+    if (r) {
+      var rl = document.createElement("p"); rl.className = "result-line"; rl.style.margin = "0";
+      rl.textContent = r; card.appendChild(rl);
+    }
+  }
+  window.selectCrash = selectCrash;
+
+  // ------------------------------------------------------------ copy
+  document.querySelectorAll(".copy").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var pre = document.getElementById(b.getAttribute("data-for"));
+      var text = pre.textContent;
+      var done = function () { b.textContent = "Copied"; setTimeout(function () { b.textContent = "Copy"; }, 1500); };
+      var fallback = function () {
+        var range = document.createRange(); range.selectNodeContents(pre);
+        var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range);
+        b.textContent = "Selected: press Copy";
+      };
+      try {
+        navigator.clipboard.writeText(text).then(done, fallback);
+      } catch (e) { fallback(); }
+    });
+  });
+
+  show(0);
+  selectCrash("M4");
+})();
+</script>

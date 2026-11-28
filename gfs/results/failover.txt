@@ -1,0 +1,16 @@
+
+leader failover over 30 kills (raft heartbeat timeout 500ms):
+  new leader ready      mean 1040ms  median 1030ms  p95 1321ms  min 570ms  max 1732ms
+  first ack after kill  mean 1277ms  median 1156ms  p95 1768ms  min 804ms  max 1960ms
+
+verification: PASS
+  metadata   index 361516, hash ed555fc2e9b2fc9e, 4 files, 183 chunks, 0 under-replicated
+  storage    549 replicas read, 180713 records, 2 padding ranges, 0 duplicate copies
+  clients    4 logs, 180715 intents, 180711 acknowledged (8 via dedup), unacked: 2 stored once, 2 not stored
+  I1 acknowledged requests stored exactly once  ok
+  I2 no request stored more than once           ok
+  I3 every record matches a client intent       ok
+  I4 replicas identical and well-formed         ok
+  I5 metadata replicas identical                ok
+  I6 no unfinished operations                   ok
+results: /private/tmp/claude-501/-Users-chakradhar-Mtech-Sem3-Distributed-Systems-Project/c066fc11-b7f2-49f5-ad9e-bea7784c8b4a/scratchpad/exp3/failover/failover.csv

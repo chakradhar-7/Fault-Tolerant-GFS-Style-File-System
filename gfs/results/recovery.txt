@@ -1,0 +1,14 @@
+mode      pending     election      resolve    forward  aborted   padded   verify
+reserve        10       1218ms        251ms          0       10       10     PASS
+reserve        50        595ms        276ms          0       50       50     PASS
+reserve       100       1097ms        355ms          0      100      100     PASS
+reserve       250       1100ms        333ms          0      250      250     PASS
+reserve       500        620ms        387ms          0      500      500     PASS
+reserve      1000        864ms        485ms          0     1000     1000     PASS
+write          10        929ms        256ms         10        0        0     PASS
+write          50        827ms        261ms         50        0        0     PASS
+write         100        793ms        275ms        100        0        0     PASS
+write         250        996ms        281ms        250        0        0     PASS
+write         500        775ms        305ms        500        0        0     PASS
+write        1000        976ms        336ms       1000        0        0     PASS
+results: recovery/recovery.csv

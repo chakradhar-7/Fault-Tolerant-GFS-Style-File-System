@@ -1,0 +1,4 @@
+mb,chunks,victim_chunks,detect_ms,restore_ms,rereplicated,verify_ok
+8,11,7,3407.1,5107.2,7,true
+32,35,21,3834.9,9507.4,21,true
+64,67,41,3930.7,14517.5,41,true

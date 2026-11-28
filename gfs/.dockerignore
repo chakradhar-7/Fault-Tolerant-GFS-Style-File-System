@@ -1,0 +1,6 @@
+bin/
+run/
+.venv/
+results/
+docs/
+**/__pycache__/
